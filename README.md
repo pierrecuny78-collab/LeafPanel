@@ -1,32 +1,25 @@
 # LeafPanel
 
-Centre de contrôle Android modulaire pour organiser les applications, fichiers et projets de l'écosystème Leaf.
+LeafPanel est un espace de travail personnel modulaire : tableaux personnalisables, widgets interactifs, organisation privée et découverte publique.
 
-## Version 0.5.0 — stabilisation du widget Android
-- Tableau de bord Android et éditeur de blocs avec ajout, renommage, réordonnancement et suppression.
-- Widget natif d'écran d'accueil affichant les blocs configurés (jusqu'à trois libellés, puis un compteur), l'heure de mise à jour et un accès direct au panneau.
-- Bibliothèque locale via Storage Access Framework : import, recherche, catégories et export JSON.
-- Gestionnaire des applications installées avec recherche et lancement.
-- Choix d'un dossier de travail, y compris sur carte SD lorsque le fournisseur Android le propose.
-- Identité visuelle LeafColour / LeafBridge : bleu nuit #0F1B2B et vert #22C55E.
-- Compilation CI avec vérification de présence et de taille de l'APK avant publication de l'artefact.
+## Direction produit 0.6.0
+Le cœur de LeafPanel est l'éditeur de tableaux **dans l'application**. L'utilisateur crée plusieurs espaces, choisit ses widgets, les place librement, les redimensionne et relie leurs données.
 
-## État honnête des fonctionnalités
-L'éditeur actuel permet de gérer l'ordre des blocs, mais ne propose pas encore le glisser-déposer libre, le redimensionnement, les calques, les groupes ou l'historique annuler/rétablir. Le widget d'écran d'accueil est un résumé compact qui ouvre LeafPanel ; il ne reproduit pas encore toute la toile. Les blocs LeafNotes et LeafSound restent des points d'intégration tant que les applications ne publient pas un contrat compatible.
+### Espaces
+- **Privé** : notes, journal, tâches, agenda, rappels, habitudes, objectifs, budget, documents privés, projets et listes.
+- **Public** : cinéma et séances, concerts, spectacles, expositions, restaurants, sorties, sport, voyages, actualités et services utiles.
+- **Projets** : tableaux de travail/étude et listes mixtes.
 
-## Construction
-JDK 17, Android SDK Platform 35, Gradle 8.9 :
-`gradle --no-daemon assembleDebug`
+### Widgets visés
+Notes, tâches/checklists, agenda, calendrier, compte à rebours, habitudes, objectifs, statistiques, budget, cinéma, événements, lieux, cartes, liens, documents, galerie, focus/minuteur, graphiques et widgets composés.
 
-APK : `app/build/outputs/apk/debug/app-debug.apk`
+### Éditeur
+Toile libre, glisser-déposer, poignées de redimensionnement, grille facultative, zoom, calques, groupes, alignement, duplication, verrouillage, annuler/rétablir, historique, modèles, sauvegarde automatique et aperçu multi-écrans.
 
-Le workflow GitHub Actions publie l'artefact `LeafPanel-0.5.0-debug` après compilation et vérification de l'existence de l'APK.
+## Nettoyage du périmètre
+L'accueil ne doit plus être un lanceur Android, un explorateur généraliste, un catalogue APK, un portail GitHub ou une liste de raccourcis vers des modules. Les intégrations Leaf sont des fournisseurs de widgets et ne sont visibles que lorsqu'elles fonctionnent réellement. Les fichiers sont gérés comme pièces jointes de l'espace Privé. Aucun faux widget ou placeholder ne doit être présenté comme fonctionnel.
 
-## Stockage et limites Android
-LeafPanel utilise le Storage Access Framework. L'utilisateur choisit explicitement les fichiers ou dossiers auxquels l'application accède. Android peut restreindre la sélection de la racine d'une carte SD ou de certains dossiers système. Les URI mémorisées peuvent devenir invalides si un fichier est déplacé ou supprimé.
+## État actuel du code Android
+La version de production actuelle est 0.5.0. Son écran principal contient encore des cartes Applications installées, Explorateur, Projets GitHub et Modules Leaf ; ses widgets Notes et LeafSound sont des placeholders. L'éditeur est une liste réordonnable et non une toile libre. Cette branche documente la refonte produit ; elle ne prétend pas livrer déjà les fonctions de l'éditeur avancé.
 
-## Architecture et limites multiplateformes
-- Le client Android fournit le tableau de bord et le widget d'écran d'accueil Android.
-- Un client Desktop séparé est nécessaire pour Windows, Linux et macOS ; ce dépôt Android ne produit pas ces exécutables.
-- Une application Leaf tierce doit publier un AppWidgetProvider Android ou une interface d'intégration documentée. Une APK installée ne peut pas être transformée arbitrairement en widget.
-- Le fonctionnement reste local en priorité, sans compte LeafPanel obligatoire.
+Voir `docs/PRODUCT-REWORK-0.6.0.md` pour le cahier de conception et les critères d'acceptation.
