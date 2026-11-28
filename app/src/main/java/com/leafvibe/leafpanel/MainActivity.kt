@@ -127,17 +127,58 @@ class MainActivity : Activity() {
     }
 
 
+    private fun readPrivateItems(): JSONArray = try { JSONArray(prefs.getString("private_items", "[]")) } catch (_: Exception) { JSONArray() }
+    private fun savePrivateItems(items: JSONArray) { prefs.edit().putString("private_items", items.toString()).apply() }
     private fun showPrivateSpace() {
         val root = page("Espace privé")
-        root.addView(label("Ton organisation personnelle, conservée localement sur cet appareil.", 14f, Color.LTGRAY, false))
-        addPrivateEntry(root, "📝 Notes et journal", "Créer et modifier des notes directement dans tes tableaux.") { showPanelEditor() }
-        addPrivateEntry(root, "☑ Tâches et listes", "Organiser les choses à faire, courses, routines et projets.") { showPanelEditor() }
-        addPrivateEntry(root, "📅 Agenda personnel", "Rendez-vous, anniversaires, échéances et rappels.") { showPanelEditor() }
-        addPrivateEntry(root, "🎯 Habitudes et objectifs", "Suivre les routines, les objectifs et leur progression.") { showPanelEditor() }
-        addPrivateEntry(root, "💶 Budget personnel", "Prévoir les dépenses, revenus et abonnements.") { showPanelEditor() }
-        addPrivateEntry(root, "📎 Documents privés", "Garder des fichiers comme pièces jointes de ton espace privé.") { showLibrary() }
+        root.addView(label("Notes, tâches et rendez-vous enregistrés localement sur cet appareil.", 14f, Color.LTGRAY, false))
+        root.addView(actionButton("＋ Nouvelle note") { createPrivateItem("note") })
+        root.addView(actionButton("＋ Nouvelle tâche") { createPrivateItem("task") })
+        root.addView(actionButton("＋ Nouveau rendez-vous") { createPrivateItem("event") })
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(entries)
+        val items = readPrivateItems()
+        if (items.length() == 0) entries.addView(label("Ton espace privé est vide. Crée ta première note, tâche ou rendez-vous.", 14f, Color.LTGRAY, false))
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val type = item.optString("type")
+            val title = item.optString("title", "Sans titre")
+            val body = item.optString("body", "")
+            val done = item.optBoolean("done", false)
+            val typeLabel = when(type) { "note" -> "📝 Note"; "task" -> if (done) "☑ Tâche terminée" else "⬜ Tâche"; else -> "📅 Rendez-vous" }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 12, 14, 12); setBackgroundColor(cardColor) }
+            card.addView(label(typeLabel, 12f, accent, true))
+            card.addView(label(title, 17f, Color.WHITE, true))
+            if (body.isNotBlank()) card.addView(label(body, 13f, Color.LTGRAY, false))
+            val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            controls.addView(Button(this).apply { text = "Modifier"; isAllCaps = false; setOnClickListener { editPrivateItem(items, i) } }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (type == "task") controls.addView(Button(this).apply { text = if (done) "Rouvrir" else "Terminer"; isAllCaps = false; setOnClickListener { item.put("done", !done); savePrivateItems(items); showPrivateSpace() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            controls.addView(Button(this).apply { text = "Supprimer"; isAllCaps = false; setOnClickListener { items.remove(i); savePrivateItems(items); showPrivateSpace() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(controls)
+            entries.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        }
         root.addView(actionButton("← Accueil") { showDashboard() })
         setContentView(root)
+    }
+
+    private fun createPrivateItem(type: String) { editPrivateItem(null, -1, type) }
+
+    private fun editPrivateItem(itemsOrNull: JSONArray?, index: Int, newType: String = "note") {
+        val items = itemsOrNull ?: readPrivateItems()
+        val existing = if (index >= 0) items.optJSONObject(index) else null
+        val type = existing?.optString("type") ?: newType
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 8, 18, 0) }
+        val title = EditText(this).apply { hint = "Titre"; setText(existing?.optString("title") ?: "") }
+        val body = EditText(this).apply { hint = if (type == "event") "Date, heure, lieu et détails" else "Contenu"; minLines = 3; gravity = Gravity.TOP; setText(existing?.optString("body") ?: "") }
+        form.addView(title); form.addView(body)
+        val heading = when(type) { "task" -> "Tâche"; "event" -> "Rendez-vous"; else -> "Note" }
+        AlertDialog.Builder(this).setTitle(if (existing == null) "Nouvelle $heading" else "Modifier $heading").setView(form)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val value = existing ?: JSONObject().put("type", type).put("done", false).also { items.put(it) }
+                value.put("title", title.text.toString().trim().ifEmpty { "Sans titre" }).put("body", body.text.toString())
+                savePrivateItems(items); showPrivateSpace(); toast("$heading enregistré.")
+            }.show()
     }
 
     private fun addPrivateEntry(root: LinearLayout, title: String, description: String, action: () -> Unit) {
