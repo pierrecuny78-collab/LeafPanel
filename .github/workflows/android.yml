@@ -1,7 +1,9 @@
-name: Android APK
+name: LeafPanel Android validation and APK
 
 on:
   push:
+    branches: [ "main", "leafpanel-complete-0.5.0" ]
+  pull_request:
     branches: [ "main" ]
   workflow_dispatch:
 
@@ -23,11 +25,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Compile Android debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Verify APK exists and is non-empty
+        shell: bash
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload verified debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: LeafPanel-0.4.0-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: LeafPanel-0.5.0-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
