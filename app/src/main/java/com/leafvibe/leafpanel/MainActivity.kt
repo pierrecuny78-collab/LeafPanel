@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun widgetBoard(): JSONArray = try { JSONArray(prefs.getString("widgets", "[\\"clock\\",\\"leaf_modules\\",\\"library\\"]")) } catch (_: Exception) { JSONArray() }
+    private fun widgetBoard(): JSONArray = try { JSONArray(prefs.getString("widgets", "[\"clock\",\"leaf_modules\",\"library\"]")) } catch (_: Exception) { JSONArray() }
 
     private fun renderDashboardWidgets(target: LinearLayout) {
         val widgets = widgetBoard()
