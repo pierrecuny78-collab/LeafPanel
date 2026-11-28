@@ -2,6 +2,8 @@ package com.leafvibe.leafpanel
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color
@@ -41,6 +43,8 @@ class MainActivity : Activity() {
         scroll.addView(content)
         content.addView(label("TON CENTRE DE CONTRÔLE", 12f, accent, true))
         content.addView(label("Un espace unique pour tes applications, fichiers et projets Leaf.", 16f, Color.WHITE, false))
+        addCard("✏️  Modifier mon panneau", "Ajouter, déplacer, renommer et organiser tes widgets comme dans un éditeur visuel") { showPanelEditor() }
+        renderDashboardWidgets(content)
         content.addView(gap(14))
         addCard("📦  Bibliothèque", "Importer et retrouver tes APK, ZIP, JSON et autres fichiers") { showLibrary() }
         addCard("📱  Applications installées", "Rechercher et lancer les applications présentes sur ton téléphone") { showApps() }
@@ -49,8 +53,96 @@ class MainActivity : Activity() {
         addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
         addCard("⚙  Paramètres", "Stockage, confidentialité et informations") { showSettings() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(label("LEAFPANEL  •  VERSION 0.2.0", 11f, accent, true).apply { gravity = Gravity.CENTER })
+        root.addView(label("LEAFPANEL  •  VERSION 0.4.0", 11f, accent, true).apply { gravity = Gravity.CENTER })
         setContentView(root)
+    }
+
+    private fun widgetBoard(): JSONArray = try { JSONArray(prefs.getString("widgets", "[\\"clock\\",\\"leaf_modules\\",\\"library\\"]")) } catch (_: Exception) { JSONArray() }
+
+    private fun renderDashboardWidgets(target: LinearLayout) {
+        val widgets = widgetBoard()
+        if (widgets.length() == 0) {
+            target.addView(label("Ton panneau est vide. Utilise « Modifier mon panneau » pour ajouter des widgets.", 14f, Color.LTGRAY, false))
+            return
+        }
+        target.addView(label("MES WIDGETS", 12f, accent, true))
+        for (i in 0 until widgets.length()) {
+            val id = widgets.optString(i)
+            val title = when(id) {
+                "clock" -> "🕒  Horloge"
+                "leaf_modules" -> "🌿  Mes modules Leaf"
+                "library" -> "📦  Bibliothèque"
+                "quick_apps" -> "📱  Applications"
+                "storage" -> "💾  Stockage"
+                "notes" -> "📝  Notes rapides"
+                "sound" -> "🎵  Lecteur LeafSound"
+                else -> "Widget personnalisé"
+            }
+            val desc = when(id) {
+                "clock" -> java.text.SimpleDateFormat("EEEE d MMMM · HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                "leaf_modules" -> "Accès à tes applications Leaf"
+                "library" -> "${readLibrary().length()} fichier(s) dans ta bibliothèque"
+                "quick_apps" -> "Ouvrir le gestionnaire d'applications"
+                "storage" -> "Dossier de travail : " + if (prefs.getString("folder_uri", null) == null) "non défini" else "configuré"
+                "notes" -> "Espace réservé à la connexion LeafNotes"
+                "sound" -> "Espace réservé à la connexion LeafSound"
+                else -> "Configure ce widget"
+            }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14,12,14,12); setBackgroundColor(cardColor) }
+            card.addView(label(title, 16f, Color.WHITE, true))
+            card.addView(label(desc, 13f, Color.LTGRAY, false))
+            target.addView(card, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = 8 })
+        }
+    }
+
+    private fun showPanelEditor() {
+        val root = page("Éditeur du panneau")
+        root.addView(label("Organise ton espace comme dans un éditeur visuel. Ajoute des blocs, modifie leur ordre ou retire-les. Les changements sont enregistrés localement.", 14f, Color.LTGRAY, false))
+        val widgets = widgetBoard()
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(entries)
+        fun redraw() {
+            entries.removeAllViews()
+            for (i in 0 until widgets.length()) {
+                val id = widgets.optString(i)
+                val title = when(id) { "clock"->"Horloge"; "leaf_modules"->"Modules Leaf"; "library"->"Bibliothèque"; "quick_apps"->"Applications"; "storage"->"Stockage"; "notes"->"Notes rapides"; "sound"->"LeafSound"; else->id }
+                entries.addView(label("${i+1}.  $title",16f,Color.WHITE,true))
+                val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                controls.addView(Button(this).apply { text="↑"; isEnabled=i>0; setOnClickListener { val v=widgets.get(i); widgets.put(i,widgets.get(i-1)); widgets.put(i-1,v); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
+                controls.addView(Button(this).apply { text="↓"; isEnabled=i<widgets.length()-1; setOnClickListener { val v=widgets.get(i); widgets.put(i,widgets.get(i+1)); widgets.put(i+1,v); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
+                controls.addView(Button(this).apply { text="✎"; setOnClickListener { renameWidget(id) { redraw() } } },LinearLayout.LayoutParams(0,-2,1f))
+                controls.addView(Button(this).apply { text="×"; setOnClickListener { widgets.remove(i); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
+                entries.addView(controls)
+            }
+        }
+        root.addView(actionButton("＋ Ajouter un widget") {
+            val options=arrayOf("Horloge","Modules Leaf","Bibliothèque","Applications","Stockage","Notes rapides","LeafSound")
+            val ids=arrayOf("clock","leaf_modules","library","quick_apps","storage","notes","sound")
+            AlertDialog.Builder(this).setTitle("Ajouter un widget").setItems(options) { _,which ->
+                if ((0 until widgets.length()).none { widgets.optString(it)==ids[which] }) widgets.put(ids[which])
+                saveWidgets(widgets); redraw()
+            }.show()
+        })
+        redraw()
+        root.addView(actionButton("Terminé — voir le panneau") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun renameWidget(id: String, done: () -> Unit) {
+        val field=EditText(this).apply { setText(prefs.getString("widget_title_$id","")); hint="Nom du widget" }
+        AlertDialog.Builder(this).setTitle("Renommer le widget").setView(field)
+            .setNegativeButton("Annuler",null).setPositiveButton("Enregistrer") { _,_ ->
+                prefs.edit().putString("widget_title_$id",field.text.toString().trim()).apply()
+                toast("Nom enregistré"); done()
+            }.show()
+    }
+
+    private fun saveWidgets(widgets: JSONArray) {
+        prefs.edit().putString("widgets",widgets.toString()).apply()
+        val update=Intent(this,LeafPanelWidgetProvider::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+        val ids=AppWidgetManager.getInstance(this).getAppWidgetIds(ComponentName(this,LeafPanelWidgetProvider::class.java))
+        update.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS,ids)
+        sendBroadcast(update)
     }
 
     private fun addCard(title: String, description: String, action: () -> Unit) {
