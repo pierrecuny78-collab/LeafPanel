@@ -9,6 +9,7 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -68,17 +69,41 @@ class MainActivity : Activity() {
         val root = page("Bibliothèque")
         root.addView(label("Tes fichiers importés restent référencés sur cet appareil. Ils ne sont ni copiés ni envoyés.", 14f, Color.LTGRAY, false))
         root.addView(actionButton("＋  Importer un fichier") { openDocument() })
-        val list = readLibrary()
-        if (list.length() == 0) root.addView(label("Aucun fichier ajouté pour le moment.", 14f, Color.LTGRAY, false))
-        for (i in 0 until list.length()) {
-            val item = list.optJSONObject(i) ?: continue
-            val name = item.optString("name", "Fichier")
-            val uri = item.optString("uri", "")
-            root.addView(actionButton("📄  " + name + "  ·  Ouvrir") {
-                try { startActivity(Intent(Intent.ACTION_VIEW).setData(Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
-                catch (_: Exception) { toast("Fichier indisponible : réimporte-le.") }
-            })
+        root.addView(actionButton("↗  Exporter une sauvegarde JSON") { exportLibrary() })
+        val search = EditText(this).apply {
+            hint = "Rechercher dans la bibliothèque…"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
         }
+        root.addView(search)
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(entries)
+        fun refreshEntries(query: String = "") {
+            entries.removeAllViews()
+            val list = readLibrary()
+            var shown = 0
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val name = item.optString("name", "Fichier")
+                if (!name.contains(query, ignoreCase = true)) continue
+                shown++
+                val uri = item.optString("uri", "")
+                entries.addView(label(name, 15f, Color.WHITE, true))
+                entries.addView(actionButton("Ouvrir") {
+                    try { startActivity(Intent(Intent.ACTION_VIEW).setData(Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                    catch (_: Exception) { toast("Fichier indisponible : réimporte-le.") }
+                })
+                entries.addView(actionButton("Retirer de la bibliothèque") { removeLibraryItem(uri); showLibrary() })
+            }
+            if (shown == 0) entries.addView(label("Aucun fichier correspondant.", 14f, Color.LTGRAY, false))
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshEntries(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        refreshEntries()
         root.addView(actionButton("←  Accueil") { showDashboard() })
         setContentView(root)
     }
@@ -112,7 +137,7 @@ class MainActivity : Activity() {
                 val list = readLibrary()
                 val duplicate = (0 until list.length()).any { list.optJSONObject(it)?.optString("uri") == uri.toString() }
                 if (!duplicate) {
-                    list.put(JSONObject().put("name", name).put("uri", uri.toString()))
+                    list.put(JSONObject().put("name", name).put("uri", uri.toString()).put("category", "Non classé"))
                     prefs.edit().putString("library", list.toString()).apply()
                 }
                 toast(if (duplicate) "Ce fichier est déjà dans la bibliothèque." else "Fichier ajouté : " + name)
@@ -122,6 +147,12 @@ class MainActivity : Activity() {
                 prefs.edit().putString("folder_uri", uri.toString()).apply()
                 toast("Dossier mémorisé. Accès limité au dossier choisi.")
                 showSettings()
+            }
+            REQUEST_EXPORT -> {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(readLibrary().toString(2).toByteArray(Charsets.UTF_8)) }
+                    toast("Sauvegarde JSON exportée.")
+                } catch (_: Exception) { toast("Échec de l'exportation.") }
             }
         }
     }
@@ -133,6 +164,26 @@ class MainActivity : Activity() {
     } catch (_: Exception) { null }
 
     private fun readLibrary() = try { JSONArray(prefs.getString("library", "[]")) } catch (_: Exception) { JSONArray() }
+
+    private fun removeLibraryItem(uri: String) {
+        val old = readLibrary()
+        val updated = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("uri") != uri) updated.put(item)
+        }
+        prefs.edit().putString("library", updated.toString()).apply()
+        toast("Référence retirée. Le fichier original n'est pas supprimé.")
+    }
+
+    private fun exportLibrary() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "LeafPanel-sauvegarde.json")
+        }
+        try { startActivityForResult(intent, REQUEST_EXPORT) } catch (_: Exception) { toast("Export indisponible.") }
+    }
 
     private fun showModules() {
         val root = page("Modules Leaf")
@@ -179,5 +230,5 @@ class MainActivity : Activity() {
     }
     private fun gap(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, height) }
 
-    companion object { private const val REQUEST_FILE = 100; private const val REQUEST_FOLDER = 101 }
+    companion object { private const val REQUEST_FILE = 100; private const val REQUEST_FOLDER = 101; private const val REQUEST_EXPORT = 102 }
 }
