@@ -13,125 +13,171 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
-    private val green = Color.rgb(34, 197, 94)
-    private val background = Color.rgb(12, 19, 30)
-    private val panel = Color.rgb(22, 33, 48)
+    private val accent = Color.rgb(34, 197, 94)
+    private val bgColor = Color.rgb(12, 19, 30)
+    private val cardColor = Color.rgb(22, 33, 48)
+    private val prefs by lazy { getSharedPreferences("leafpanel", MODE_PRIVATE) }
     private lateinit var content: LinearLayout
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        showDashboard()
-    }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); showDashboard() }
 
-    private fun baseLayout(title: String): LinearLayout {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
-            setPadding(22, 28, 22, 18)
-        }
-        root.addView(TextView(this).apply {
-            text = title
-            textSize = 27f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 4, 0, 18)
-        })
-        return root
+    private fun page(title: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(bgColor)
+        setPadding(22, 28, 22, 18)
+        addView(label(title, 27f, Color.WHITE, true))
     }
 
     private fun showDashboard() {
-        val root = baseLayout("LeafPanel")
+        val root = page("LeafPanel")
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(content)
-        content.addView(text("TON CENTRE DE CONTRÔLE", 12f, green, true))
-        content.addView(text("Tes applications, fichiers et projets réunis au même endroit.", 17f, Color.WHITE, false))
-        content.addView(space(18))
-        addCard("📦  Bibliothèque", "Centraliser tes APK et tes projets locaux") {
-            showSection("Bibliothèque", "Importe et retrouve tes fichiers APK, ZIP, JSON et TXT.")
-        }
-        addCard("📁  Explorateur", "Ouvrir les fichiers et dossiers choisis") { openFilePicker() }
-        addCard("⌘  Projets GitHub", "Accéder à tes dépôts et préparer leur suivi") {
-            openUrl("https://github.com/pierrecuny78-collab")
-        }
-        addCard("🌿  Modules Leaf", "Préparer les connexions entre les applications Leaf") {
-            showSection("Modules Leaf", "Espace prévu pour les connexions locales entre LeafPanel, LeafStudio2D, LeafNotes, LeafSound et les autres modules.")
-        }
-        addCard("⚙  Paramètres", "Préférences, stockage et informations") {
-            showSection("Paramètres", "LeafPanel 0.1.0\nStockage : accès par sélecteur Android\nConfidentialité : fonctionnement local en priorité.")
-        }
+        content.addView(label("TON CENTRE DE CONTRÔLE", 12f, accent, true))
+        content.addView(label("Un espace unique pour tes applications, fichiers et projets Leaf.", 16f, Color.WHITE, false))
+        content.addView(gap(14))
+        addCard("📦  Bibliothèque", "Importer et retrouver tes APK, ZIP, JSON et autres fichiers") { showLibrary() }
+        addCard("📁  Explorateur", "Choisir un dossier, y compris un dossier de ta carte SD") { chooseFolder() }
+        addCard("⌘  Projets GitHub", "Ouvrir tes dépôts et consulter LeafPanel") { openUrl("https://github.com/pierrecuny78-collab/LeafPanel") }
+        addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
+        addCard("⚙  Paramètres", "Stockage, confidentialité et informations") { showSettings() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(TextView(this).apply {
-            text = "LEAFPANEL  •  VERSION 0.1.0"
-            textSize = 11f
-            setTextColor(green)
-            gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 4)
-        })
+        root.addView(label("LEAFPANEL  •  VERSION 0.1.1", 11f, accent, true).apply { gravity = Gravity.CENTER })
         setContentView(root)
     }
 
     private fun addCard(title: String, description: String, action: () -> Unit) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(18, 16, 18, 16)
+            setBackgroundColor(cardColor)
+            setPadding(18, 15, 18, 15)
             isClickable = true
             isFocusable = true
             setOnClickListener { action() }
         }
-        card.addView(text(title, 18f, Color.WHITE, true))
-        card.addView(text(description, 13f, Color.LTGRAY, false))
-        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
+        card.addView(label(title, 18f, Color.WHITE, true))
+        card.addView(label(description, 13f, Color.LTGRAY, false))
+        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 11 })
     }
 
-    private fun showSection(title: String, description: String) {
-        val root = baseLayout(title)
-        root.addView(text(description, 16f, Color.WHITE, false))
-        root.addView(space(20))
-        root.addView(Button(this).apply {
-            text = "Retour à l'accueil"
-            setOnClickListener { showDashboard() }
-        })
+    private fun showLibrary() {
+        val root = page("Bibliothèque")
+        root.addView(label("Tes fichiers importés restent référencés sur cet appareil. Ils ne sont ni copiés ni envoyés.", 14f, Color.LTGRAY, false))
+        root.addView(actionButton("＋  Importer un fichier") { openDocument() })
+        val list = readLibrary()
+        if (list.length() == 0) root.addView(label("Aucun fichier ajouté pour le moment.", 14f, Color.LTGRAY, false))
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            val name = item.optString("name", "Fichier")
+            val uri = item.optString("uri", "")
+            root.addView(actionButton("📄  " + name + "  ·  Ouvrir") {
+                try { startActivity(Intent(Intent.ACTION_VIEW).setData(Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                catch (_: Exception) { toast("Fichier indisponible : réimporte-le.") }
+            })
+        }
+        root.addView(actionButton("←  Accueil") { showDashboard() })
         setContentView(root)
     }
 
-    private fun openFilePicker() {
+    private fun openDocument() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        try { startActivityForResult(intent, 100) }
-        catch (_: Exception) { Toast.makeText(this, "Aucun sélecteur de fichiers disponible", Toast.LENGTH_LONG).show() }
+        try { startActivityForResult(intent, REQUEST_FILE) } catch (_: Exception) { toast("Sélecteur de fichiers indisponible.") }
     }
 
-    @Deprecated("Use Activity Result APIs in a future iteration")
+    private fun chooseFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent, REQUEST_FOLDER) } catch (_: Exception) { toast("Sélection de dossier indisponible.") }
+    }
+
+    @Deprecated("Activity result API migration planned")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 100 && resultCode == RESULT_OK) {
-            val uri: Uri? = data?.data
-            if (uri != null) {
-                val name = uri.lastPathSegment ?: "Fichier sélectionné"
-                Toast.makeText(this, "Fichier ouvert : $name", Toast.LENGTH_LONG).show()
-                showSection("Fichier sélectionné", "$name\n\nEmplacement fourni par Android :\n$uri")
+        if (resultCode != RESULT_OK || data?.data == null) return
+        val uri = data.data!!
+        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try { contentResolver.takePersistableUriPermission(uri, flags) } catch (_: SecurityException) { }
+        when (requestCode) {
+            REQUEST_FILE -> {
+                val name = queryName(uri) ?: uri.lastPathSegment ?: "Fichier importé"
+                val list = readLibrary()
+                val duplicate = (0 until list.length()).any { list.optJSONObject(it)?.optString("uri") == uri.toString() }
+                if (!duplicate) {
+                    list.put(JSONObject().put("name", name).put("uri", uri.toString()))
+                    prefs.edit().putString("library", list.toString()).apply()
+                }
+                toast(if (duplicate) "Ce fichier est déjà dans la bibliothèque." else "Fichier ajouté : " + name)
+                showLibrary()
+            }
+            REQUEST_FOLDER -> {
+                prefs.edit().putString("folder_uri", uri.toString()).apply()
+                toast("Dossier mémorisé. Accès limité au dossier choisi.")
+                showSettings()
             }
         }
     }
 
+    private fun queryName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    } catch (_: Exception) { null }
+
+    private fun readLibrary() = try { JSONArray(prefs.getString("library", "[]")) } catch (_: Exception) { JSONArray() }
+
+    private fun showModules() {
+        val root = page("Modules Leaf")
+        root.addView(label("Raccourcis vers les projets. Les connexions automatiques seront ajoutées après définition des interfaces d'échange et permissions.", 14f, Color.LTGRAY, false))
+        val links = listOf(
+            "LeafStudio2D" to "https://github.com/pierrecuny78-collab/LeafStudio2D",
+            "LeafNotes" to "https://github.com/pierrecuny78-collab/LeafNotes",
+            "LeafSound" to "https://github.com/pierrecuny78-collab/LeafSound",
+            "LeafTracker" to "https://github.com/pierrecuny78-collab/LeafTracker",
+            "LeafWatch" to "https://github.com/pierrecuny78-collab/LeafWatch"
+        )
+        links.forEach { (name, url) -> root.addView(actionButton("🌿  " + name) { openUrl(url) }) }
+        root.addView(actionButton("←  Accueil") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun showSettings() {
+        val root = page("Paramètres")
+        val folder = prefs.getString("folder_uri", null)
+        root.addView(label("Stockage", 18f, accent, true))
+        root.addView(label(if (folder == null) "Aucun dossier sélectionné." else "Dossier autorisé : " + folder.take(70), 13f, Color.LTGRAY, false))
+        root.addView(actionButton("Choisir / modifier le dossier") { chooseFolder() })
+        root.addView(label("Confidentialité", 18f, accent, true))
+        root.addView(label("Priorité au stockage local. Aucun compte n'est requis. Les autorisations sont accordées par le sélecteur Android.", 13f, Color.LTGRAY, false))
+        root.addView(label("Version 0.1.1 · Android 8.0 minimum · Interface légère", 13f, Color.LTGRAY, false))
+        root.addView(actionButton("←  Accueil") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
+        text = title
+        isAllCaps = false
+        setOnClickListener { action() }
+    }
+
     private fun openUrl(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (_: Exception) { Toast.makeText(this, "Impossible d'ouvrir le lien", Toast.LENGTH_SHORT).show() }
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { toast("Impossible d'ouvrir cet élément.") }
     }
-
-    private fun text(value: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, 5, 0, 7)
+        setPadding(0, 5, 0, 8)
     }
+    private fun gap(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, height) }
 
-    private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, height) }
+    companion object { private const val REQUEST_FILE = 100; private const val REQUEST_FOLDER = 101 }
 }
