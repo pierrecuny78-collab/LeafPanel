@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         content.addView(label("Un espace unique pour tes applications, fichiers et projets Leaf.", 16f, Color.WHITE, false))
         content.addView(gap(14))
         addCard("📦  Bibliothèque", "Importer et retrouver tes APK, ZIP, JSON et autres fichiers") { showLibrary() }
+        addCard("📱  Applications installées", "Rechercher et lancer les applications présentes sur ton téléphone") { showApps() }
         addCard("📁  Explorateur", "Choisir un dossier, y compris un dossier de ta carte SD") { chooseFolder() }
         addCard("⌘  Projets GitHub", "Ouvrir tes dépôts et consulter LeafPanel") { openUrl("https://github.com/pierrecuny78-collab/LeafPanel") }
         addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
@@ -108,6 +109,61 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         refreshEntries()
+        root.addView(actionButton("←  Accueil") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun showApps() {
+        val root = page("Applications installées")
+        root.addView(label("Applications détectées par Android et disposant d'une icône de lancement. LeafPanel ne désinstalle rien et ne modifie aucune application.", 14f, Color.LTGRAY, false))
+        val search = EditText(this).apply {
+            hint = "Rechercher une application…"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+        }
+        root.addView(search)
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(entries)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val installed = try {
+            packageManager.queryIntentActivities(launcherIntent, 0)
+                .filter { it.activityInfo.packageName != packageName }
+                .distinctBy { it.activityInfo.packageName }
+                .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        } catch (_: Exception) { emptyList() }
+
+        fun refresh(query: String = "") {
+            entries.removeAllViews()
+            val filtered = installed.filter {
+                it.loadLabel(packageManager).toString().contains(query, ignoreCase = true) ||
+                    it.activityInfo.packageName.contains(query, ignoreCase = true)
+            }
+            entries.addView(label("${filtered.size} application(s)", 12f, accent, true))
+            if (filtered.isEmpty()) {
+                entries.addView(label("Aucune application correspondante.", 14f, Color.LTGRAY, false))
+                return
+            }
+            filtered.forEach { info ->
+                val appName = info.loadLabel(packageManager).toString()
+                val packageId = info.activityInfo.packageName
+                entries.addView(actionButton("▶  " + appName) {
+                    try {
+                        val launch = packageManager.getLaunchIntentForPackage(packageId)
+                        if (launch != null) startActivity(launch)
+                        else toast("Cette application ne propose pas de lancement direct.")
+                    } catch (_: Exception) { toast("Impossible de lancer cette application.") }
+                })
+                entries.addView(label(packageId, 11f, Color.LTGRAY, false))
+            }
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refresh(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        refresh()
+        root.addView(actionButton("↻  Actualiser") { showApps() })
         root.addView(actionButton("←  Accueil") { showDashboard() })
         setContentView(root)
     }
