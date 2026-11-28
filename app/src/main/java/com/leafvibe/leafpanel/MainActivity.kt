@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         target.addView(label("MES WIDGETS", 12f, accent, true))
         for (i in 0 until widgets.length()) {
             val id = widgets.optString(i)
-            val title = when(id) {
+            val title = prefs.getString("widget_title_$id", null)?.takeIf { it.isNotBlank() } ?: when(id) {
                 "clock" -> "🕒  Horloge"
                 "leaf_modules" -> "🌿  Mes modules Leaf"
                 "library" -> "📦  Bibliothèque"
@@ -380,7 +380,7 @@ class MainActivity : Activity() {
         root.addView(actionButton("Choisir / modifier le dossier") { chooseFolder() })
         root.addView(label("Confidentialité", 18f, accent, true))
         root.addView(label("Priorité au stockage local. Aucun compte n'est requis. Les autorisations sont accordées par le sélecteur Android.", 13f, Color.LTGRAY, false))
-        root.addView(label("Version 0.3.0 · Android 8.0 minimum · Interface légère", 13f, Color.LTGRAY, false))
+        root.addView(label("Version 0.4.0 · Android 8.0 minimum · Éditeur de panneau", 13f, Color.LTGRAY, false))
         root.addView(actionButton("←  Accueil") { showDashboard() })
         setContentView(root)
     }
