@@ -1,7 +1,8 @@
 # Journal des versions
 
 ## 0.2.0 (en préparation)
-- Recherche dans la bibliothèque.
+- Recherche dans la bibliothèque par nom ou catégorie.
+- Création et modification de catégories pour chaque fichier importé.
 - Retrait d'une référence sans supprimer le fichier original.
 - Export de la bibliothèque en JSON.
 - Désactivation de la sauvegarde Android automatique des préférences privées.
