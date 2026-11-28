@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.3.0 (en préparation)
+- Gestionnaire des applications installées : détection des applications lançables, recherche par nom ou identifiant et lancement direct.
+- Déclaration Android de visibilité limitée aux applications disposant d'une activité de lancement.
+- Conservation de la bibliothèque, des catégories et de l'export JSON.
+
+
 ## 0.2.0 (en préparation)
 - Recherche dans la bibliothèque par nom ou catégorie.
 - Création et modification de catégories pour chaque fichier importé.
