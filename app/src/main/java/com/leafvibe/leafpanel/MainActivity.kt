@@ -42,92 +42,59 @@ class MainActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(content)
         content.addView(label("TON CENTRE DE CONTRÔLE", 12f, accent, true))
-        content.addView(label("Un espace unique pour tes applications, fichiers et projets Leaf.", 16f, Color.WHITE, false))
+        content.addView(label("Compose ton espace personnel : notes, tâches, agenda, objectifs et découvertes.", 16f, Color.WHITE, false))
         addCard("✏️  Modifier mon panneau", "Ajouter, déplacer, renommer et organiser tes widgets comme dans un éditeur visuel") { showPanelEditor() }
         renderDashboardWidgets(content)
         content.addView(gap(14))
-        addCard("📦  Bibliothèque", "Importer et retrouver tes APK, ZIP, JSON et autres fichiers") { showLibrary() }
-        addCard("📱  Applications installées", "Rechercher et lancer les applications présentes sur ton téléphone") { showApps() }
-        addCard("📁  Explorateur", "Choisir un dossier, y compris un dossier de ta carte SD") { chooseFolder() }
-        addCard("⌘  Projets GitHub", "Ouvrir tes dépôts et consulter LeafPanel") { openUrl("https://github.com/pierrecuny78-collab/LeafPanel") }
-        addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
-        addCard("⚙  Paramètres", "Stockage, confidentialité et informations") { showSettings() }
+        addCard("🔒  Espace privé", "Notes, listes, agenda personnel, objectifs et documents privés") { showPrivateSpace() }
+        addCard("🌍  Espace public", "Cinéma, concerts, expositions, restaurants, sorties et lieux à découvrir") { showPublicSpace() }
+        addCard("⚙  Paramètres", "Confidentialité, sauvegardes et préférences des tableaux") { showSettings() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(label("LEAFPANEL  •  VERSION 0.4.0", 11f, accent, true).apply { gravity = Gravity.CENTER })
+        root.addView(label("LEAFPANEL  •  ESPACES PERSONNELS", 11f, accent, true).apply { gravity = Gravity.CENTER })
         setContentView(root)
     }
 
     private fun widgetBoard(): JSONArray = try { JSONArray(prefs.getString("widgets", "[\"clock\",\"leaf_modules\",\"library\"]")) } catch (_: Exception) { JSONArray() }
 
     private fun renderDashboardWidgets(target: LinearLayout) {
-        val widgets = widgetBoard()
-        if (widgets.length() == 0) {
-            target.addView(label("Ton panneau est vide. Utilise « Modifier mon panneau » pour ajouter des widgets.", 14f, Color.LTGRAY, false))
-            return
-        }
-        target.addView(label("MES WIDGETS", 12f, accent, true))
-        for (i in 0 until widgets.length()) {
-            val id = widgets.optString(i)
-            val title = prefs.getString("widget_title_$id", null)?.takeIf { it.isNotBlank() } ?: when(id) {
-                "clock" -> "🕒  Horloge"
-                "leaf_modules" -> "🌿  Mes modules Leaf"
-                "library" -> "📦  Bibliothèque"
-                "quick_apps" -> "📱  Applications"
-                "storage" -> "💾  Stockage"
-                "notes" -> "📝  Notes rapides"
-                "sound" -> "🎵  Lecteur LeafSound"
-                else -> "Widget personnalisé"
-            }
-            val desc = when(id) {
-                "clock" -> java.text.SimpleDateFormat("EEEE d MMMM · HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
-                "leaf_modules" -> "Accès à tes applications Leaf"
-                "library" -> "${readLibrary().length()} fichier(s) dans ta bibliothèque"
-                "quick_apps" -> "Ouvrir le gestionnaire d'applications"
-                "storage" -> "Dossier de travail : " + if (prefs.getString("folder_uri", null) == null) "non défini" else "configuré"
-                "notes" -> "Espace réservé à la connexion LeafNotes"
-                "sound" -> "Espace réservé à la connexion LeafSound"
-                else -> "Configure ce widget"
-            }
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14,12,14,12); setBackgroundColor(cardColor) }
-            card.addView(label(title, 16f, Color.WHITE, true))
-            card.addView(label(desc, 13f, Color.LTGRAY, false))
-            target.addView(card, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = 8 })
-        }
+        val items = readBoardItems()
+        target.addView(label("MON TABLEAU", 12f, accent, true))
+        if (items.length() == 0) { target.addView(label("Ton espace est prêt à être composé. Ajoute tes premières notes, tâches ou widgets.", 14f, Color.LTGRAY, false)); return }
+        val preview = BoardCanvasView(this, items, { saveBoardItems(items) }, { index -> editBoardItem(items, index) { showDashboard() } })
+        target.addView(preview, LinearLayout.LayoutParams(-1, dp(360)))
     }
-
+    private fun readBoardItems(): JSONArray = try { JSONArray(prefs.getString("board_items", "[]")) } catch (_: Exception) { JSONArray() }
+    private fun saveBoardItems(items: JSONArray) { prefs.edit().putString("board_items", items.toString()).apply() }
     private fun showPanelEditor() {
-        val root = page("Éditeur du panneau")
-        root.addView(label("Organise ton espace comme dans un éditeur visuel. Ajoute des blocs, modifie leur ordre ou retire-les. Les changements sont enregistrés localement.", 14f, Color.LTGRAY, false))
-        val widgets = widgetBoard()
-        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(entries)
-        fun redraw() {
-            entries.removeAllViews()
-            for (i in 0 until widgets.length()) {
-                val id = widgets.optString(i)
-                val title = when(id) { "clock"->"Horloge"; "leaf_modules"->"Modules Leaf"; "library"->"Bibliothèque"; "quick_apps"->"Applications"; "storage"->"Stockage"; "notes"->"Notes rapides"; "sound"->"LeafSound"; else->id }
-                entries.addView(label("${i+1}.  $title",16f,Color.WHITE,true))
-                val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-                controls.addView(Button(this).apply { text="↑"; isEnabled=i>0; setOnClickListener { val v=widgets.get(i); widgets.put(i,widgets.get(i-1)); widgets.put(i-1,v); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
-                controls.addView(Button(this).apply { text="↓"; isEnabled=i<widgets.length()-1; setOnClickListener { val v=widgets.get(i); widgets.put(i,widgets.get(i+1)); widgets.put(i+1,v); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
-                controls.addView(Button(this).apply { text="✎"; setOnClickListener { renameWidget(id) { redraw() } } },LinearLayout.LayoutParams(0,-2,1f))
-                controls.addView(Button(this).apply { text="×"; setOnClickListener { widgets.remove(i); saveWidgets(widgets); redraw() } },LinearLayout.LayoutParams(0,-2,1f))
-                entries.addView(controls)
-            }
-        }
-        root.addView(actionButton("＋ Ajouter un widget") {
-            val options=arrayOf("Horloge","Modules Leaf","Bibliothèque","Applications","Stockage","Notes rapides","LeafSound")
-            val ids=arrayOf("clock","leaf_modules","library","quick_apps","storage","notes","sound")
-            AlertDialog.Builder(this).setTitle("Ajouter un widget").setItems(options) { _,which ->
-                if ((0 until widgets.length()).none { widgets.optString(it)==ids[which] }) widgets.put(ids[which])
-                saveWidgets(widgets); redraw()
-            }.show()
-        })
-        redraw()
-        root.addView(actionButton("Terminé — voir le panneau") { showDashboard() })
+        val root = page("Mon espace — éditeur")
+        root.addView(label("Déplace les blocs au doigt. Tire la poignée verte en bas à droite pour les redimensionner. Touche un bloc pour modifier son contenu.", 13f, Color.LTGRAY, false))
+        val items = readBoardItems()
+        val canvas = BoardCanvasView(this, items, { saveBoardItems(items) }, { index -> editBoardItem(items, index) { saveBoardItems(items) } })
+        root.addView(canvas, LinearLayout.LayoutParams(-1, dp(520)))
+        root.addView(actionButton("＋ Ajouter un widget") { showWidgetCatalog(items, canvas) })
+        root.addView(actionButton("Enregistrer le tableau") { saveBoardItems(items); toast("Disposition enregistrée."); showDashboard() })
+        root.addView(actionButton("← Accueil") { showDashboard() })
         setContentView(root)
     }
-
+    private fun showWidgetCatalog(items: JSONArray, canvas: BoardCanvasView) {
+        val types = arrayOf("Note", "Tâches / checklist", "Agenda", "Habitudes", "Objectif / compteur", "Budget", "Cinéma", "Sorties et événements")
+        val ids = arrayOf("note", "tasks", "agenda", "habit", "counter", "budget", "cinema", "event")
+        val defaults = arrayOf("Écrire une note…", "Ajouter des tâches…", "Ajouter un rendez-vous…", "Décrire une habitude…", "Définir un objectif…", "Ajouter une dépense…", "Films à voir…", "Idées de sorties…")
+        AlertDialog.Builder(this).setTitle("Bibliothèque de widgets").setItems(types) { _, which ->
+            val index = items.length()
+            items.put(JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("type", ids[which]).put("title", types[which]).put("body", defaults[which]).put("x", if (index % 2 == 0) 0.04 else 0.52).put("y", 0.05 + (index / 2) * 0.23).put("w", 0.44).put("h", 0.20))
+            saveBoardItems(items); canvas.invalidate()
+        }.show()
+    }
+    private fun editBoardItem(items: JSONArray, index: Int, after: () -> Unit = {}) {
+        val item = items.optJSONObject(index) ?: return
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 0) }
+        val title = EditText(this).apply { setText(item.optString("title")); hint = "Titre du widget" }
+        val body = EditText(this).apply { setText(item.optString("body")); hint = "Contenu du widget"; minLines = 3; gravity = Gravity.TOP }
+        form.addView(title); form.addView(body)
+        AlertDialog.Builder(this).setTitle("Modifier le widget").setView(form).setNeutralButton("Supprimer") { _, _ -> items.remove(index); saveBoardItems(items); after() }.setNegativeButton("Annuler", null).setPositiveButton("Enregistrer") { _, _ -> item.put("title", title.text.toString().trim().ifEmpty { "Widget" }); item.put("body", body.text.toString()); saveBoardItems(items); after(); toast("Widget enregistré.") }.show()
+    }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun renameWidget(id: String, done: () -> Unit) {
         val field=EditText(this).apply { setText(prefs.getString("widget_title_$id","")); hint="Nom du widget" }
         AlertDialog.Builder(this).setTitle("Renommer le widget").setView(field)
@@ -157,6 +124,102 @@ class MainActivity : Activity() {
         card.addView(label(title, 18f, Color.WHITE, true))
         card.addView(label(description, 13f, Color.LTGRAY, false))
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 11 })
+    }
+
+
+    private fun readPrivateItems(): JSONArray = try { JSONArray(prefs.getString("private_items", "[]")) } catch (_: Exception) { JSONArray() }
+    private fun savePrivateItems(items: JSONArray) { prefs.edit().putString("private_items", items.toString()).apply() }
+    private fun showPrivateSpace() {
+        val root = page("Espace privé")
+        root.addView(label("Notes, tâches et rendez-vous enregistrés localement sur cet appareil.", 14f, Color.LTGRAY, false))
+        root.addView(actionButton("＋ Nouvelle note") { createPrivateItem("note") })
+        root.addView(actionButton("＋ Nouvelle tâche") { createPrivateItem("task") })
+        root.addView(actionButton("＋ Nouveau rendez-vous") { createPrivateItem("event") })
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(entries)
+        val items = readPrivateItems()
+        if (items.length() == 0) entries.addView(label("Ton espace privé est vide. Crée ta première note, tâche ou rendez-vous.", 14f, Color.LTGRAY, false))
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val type = item.optString("type")
+            val title = item.optString("title", "Sans titre")
+            val body = item.optString("body", "")
+            val done = item.optBoolean("done", false)
+            val typeLabel = when(type) { "note" -> "📝 Note"; "task" -> if (done) "☑ Tâche terminée" else "⬜ Tâche"; else -> "📅 Rendez-vous" }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(14, 12, 14, 12); setBackgroundColor(cardColor) }
+            card.addView(label(typeLabel, 12f, accent, true))
+            card.addView(label(title, 17f, Color.WHITE, true))
+            if (body.isNotBlank()) card.addView(label(body, 13f, Color.LTGRAY, false))
+            val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            controls.addView(Button(this).apply { text = "Modifier"; isAllCaps = false; setOnClickListener { editPrivateItem(items, i) } }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (type == "task") controls.addView(Button(this).apply { text = if (done) "Rouvrir" else "Terminer"; isAllCaps = false; setOnClickListener { item.put("done", !done); savePrivateItems(items); showPrivateSpace() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            controls.addView(Button(this).apply { text = "Supprimer"; isAllCaps = false; setOnClickListener { items.remove(i); savePrivateItems(items); showPrivateSpace() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(controls)
+            entries.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+        }
+        root.addView(actionButton("← Accueil") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun createPrivateItem(type: String) { editPrivateItem(null, -1, type) }
+
+    private fun editPrivateItem(itemsOrNull: JSONArray?, index: Int, newType: String = "note") {
+        val items = itemsOrNull ?: readPrivateItems()
+        val existing = if (index >= 0) items.optJSONObject(index) else null
+        val type = existing?.optString("type") ?: newType
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 8, 18, 0) }
+        val title = EditText(this).apply { hint = "Titre"; setText(existing?.optString("title") ?: "") }
+        val body = EditText(this).apply { hint = if (type == "event") "Date, heure, lieu et détails" else "Contenu"; minLines = 3; gravity = Gravity.TOP; setText(existing?.optString("body") ?: "") }
+        form.addView(title); form.addView(body)
+        val heading = when(type) { "task" -> "Tâche"; "event" -> "Rendez-vous"; else -> "Note" }
+        AlertDialog.Builder(this).setTitle(if (existing == null) "Nouvelle $heading" else "Modifier $heading").setView(form)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val value = existing ?: JSONObject().put("type", type).put("done", false).also { items.put(it) }
+                value.put("title", title.text.toString().trim().ifEmpty { "Sans titre" }).put("body", body.text.toString())
+                savePrivateItems(items); showPrivateSpace(); toast("$heading enregistré.")
+            }.show()
+    }
+
+    private fun addPrivateEntry(root: LinearLayout, title: String, description: String, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(cardColor)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        card.addView(label(title, 17f, Color.WHITE, true))
+        card.addView(label(description, 13f, Color.LTGRAY, false))
+        root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+    }
+
+    private fun showPublicSpace() {
+        val root = page("Espace public")
+        root.addView(label("Préparer tes sorties et découvrir ce qui se passe autour de toi. Les fiches ci-dessous sont des catégories d'organisation : aucune séance, disponibilité ou actualité n'est inventée.", 14f, Color.LTGRAY, false))
+        val categories = listOf(
+            "🎬 Cinéma et séances" to "Films à voir, cinémas favoris et séances à vérifier.",
+            "🎤 Concerts et festivals" to "Artistes, dates, salles et festivals.",
+            "🎭 Spectacles et expositions" to "Théâtre, musées, expositions et événements culturels.",
+            "🍽 Restaurants et cafés" to "Adresses à essayer, favoris et listes de sorties.",
+            "⚽ Sport et événements" to "Matchs, compétitions et activités.",
+            "🧭 Voyages et lieux" to "Lieux à visiter, idées de week-end et itinéraires.",
+            "📰 Actualités et sujets" to "Thèmes et sources que tu souhaites suivre.",
+            "🏛 Services et démarches" to "Liens utiles, dates limites et informations publiques."
+        )
+        categories.forEach { (title, description) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16, 12, 16, 12)
+                setBackgroundColor(cardColor)
+            }
+            card.addView(label(title, 16f, Color.WHITE, true))
+            card.addView(label(description, 13f, Color.LTGRAY, false))
+            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
+        }
+        root.addView(actionButton("← Accueil") { showDashboard() })
+        setContentView(root)
     }
 
     private fun showLibrary() {
