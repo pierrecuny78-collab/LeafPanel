@@ -2,7 +2,11 @@
 
 Centre de contrôle Android modulaire pour organiser les applications, fichiers et projets de l'écosystème Leaf.
 
-## Version 0.3.0 (en préparation)\n- Gestionnaire des applications installées avec recherche et lancement direct.\n- Bibliothèque avec recherche, catégories personnalisables et export JSON.\n\n## Version 0.1.1
+## Version 0.3.0 (en préparation)
+- Gestionnaire des applications installées avec recherche et lancement direct.
+- Bibliothèque avec recherche, catégories personnalisables et export JSON.
+
+## Version 0.1.1
 - Tableau de bord mobile léger.
 - Bibliothèque locale : import de fichiers via le sélecteur Android, liste persistante des URI et ouverture avec une application compatible.
 - Choix d'un dossier de travail, y compris sur carte SD lorsque le fournisseur Android le propose.
