@@ -46,14 +46,12 @@ class MainActivity : Activity() {
         addCard("✏️  Modifier mon panneau", "Ajouter, déplacer, renommer et organiser tes widgets comme dans un éditeur visuel") { showPanelEditor() }
         renderDashboardWidgets(content)
         content.addView(gap(14))
-        addCard("📦  Bibliothèque", "Importer et retrouver tes APK, ZIP, JSON et autres fichiers") { showLibrary() }
-        addCard("📱  Applications installées", "Rechercher et lancer les applications présentes sur ton téléphone") { showApps() }
-        addCard("📁  Explorateur", "Choisir un dossier, y compris un dossier de ta carte SD") { chooseFolder() }
-        addCard("⌘  Projets GitHub", "Ouvrir tes dépôts et consulter LeafPanel") { openUrl("https://github.com/pierrecuny78-collab/LeafPanel") }
-        addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
-        addCard("⚙  Paramètres", "Stockage, confidentialité et informations") { showSettings() }
+        addCard("🔒  Espace privé", "Notes, listes, agenda personnel, objectifs et documents privés") { showPrivateSpace() }
+        addCard("🌍  Espace public", "Cinéma, concerts, expositions, restaurants, sorties et lieux à découvrir") { showPublicSpace() }
+        addCard("🧩  Bibliothèque de widgets", "Choisir les outils à placer dans tes tableaux") { showPanelEditor() }
+        addCard("⚙  Paramètres", "Confidentialité, sauvegardes et préférences des tableaux") { showSettings() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(label("LEAFPANEL  •  VERSION 0.4.0", 11f, accent, true).apply { gravity = Gravity.CENTER })
+        root.addView(label("LEAFPANEL  •  ESPACES PERSONNELS", 11f, accent, true).apply { gravity = Gravity.CENTER })
         setContentView(root)
     }
 
@@ -157,6 +155,61 @@ class MainActivity : Activity() {
         card.addView(label(title, 18f, Color.WHITE, true))
         card.addView(label(description, 13f, Color.LTGRAY, false))
         content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 11 })
+    }
+
+
+    private fun showPrivateSpace() {
+        val root = page("Espace privé")
+        root.addView(label("Ton organisation personnelle, conservée localement sur cet appareil.", 14f, Color.LTGRAY, false))
+        addPrivateEntry(root, "📝 Notes et journal", "Capturer une idée, rédiger une note ou tenir un journal.") { showLibrary() }
+        addPrivateEntry(root, "☑ Tâches et listes", "Organiser les choses à faire, courses, routines et projets.") { showPanelEditor() }
+        addPrivateEntry(root, "📅 Agenda personnel", "Rendez-vous, anniversaires, échéances et rappels.") { showPanelEditor() }
+        addPrivateEntry(root, "🎯 Habitudes et objectifs", "Suivre les routines, les objectifs et leur progression.") { showPanelEditor() }
+        addPrivateEntry(root, "💶 Budget personnel", "Prévoir les dépenses, revenus et abonnements.") { showPanelEditor() }
+        addPrivateEntry(root, "📎 Documents privés", "Garder des fichiers comme pièces jointes de ton espace privé.") { showLibrary() }
+        root.addView(actionButton("← Accueil") { showDashboard() })
+        setContentView(root)
+    }
+
+    private fun addPrivateEntry(root: LinearLayout, title: String, description: String, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(cardColor)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        card.addView(label(title, 17f, Color.WHITE, true))
+        card.addView(label(description, 13f, Color.LTGRAY, false))
+        root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
+    }
+
+    private fun showPublicSpace() {
+        val root = page("Espace public")
+        root.addView(label("Préparer tes sorties et découvrir ce qui se passe autour de toi. Les fiches ci-dessous sont des catégories d'organisation : aucune séance, disponibilité ou actualité n'est inventée.", 14f, Color.LTGRAY, false))
+        val categories = listOf(
+            "🎬 Cinéma et séances" to "Films à voir, cinémas favoris et séances à vérifier.",
+            "🎤 Concerts et festivals" to "Artistes, dates, salles et festivals.",
+            "🎭 Spectacles et expositions" to "Théâtre, musées, expositions et événements culturels.",
+            "🍽 Restaurants et cafés" to "Adresses à essayer, favoris et listes de sorties.",
+            "⚽ Sport et événements" to "Matchs, compétitions et activités.",
+            "🧭 Voyages et lieux" to "Lieux à visiter, idées de week-end et itinéraires.",
+            "📰 Actualités et sujets" to "Thèmes et sources que tu souhaites suivre.",
+            "🏛 Services et démarches" to "Liens utiles, dates limites et informations publiques."
+        )
+        categories.forEach { (title, description) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16, 12, 16, 12)
+                setBackgroundColor(cardColor)
+            }
+            card.addView(label(title, 16f, Color.WHITE, true))
+            card.addView(label(description, 13f, Color.LTGRAY, false))
+            root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
+        }
+        root.addView(actionButton("← Accueil") { showDashboard() })
+        setContentView(root)
     }
 
     private fun showLibrary() {
