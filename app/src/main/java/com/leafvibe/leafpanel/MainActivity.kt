@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         addCard("🌿  Modules Leaf", "Accès rapide aux projets de l'écosystème") { showModules() }
         addCard("⚙  Paramètres", "Stockage, confidentialité et informations") { showSettings() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(label("LEAFPANEL  •  VERSION 0.1.1", 11f, accent, true).apply { gravity = Gravity.CENTER })
+        root.addView(label("LEAFPANEL  •  VERSION 0.2.0", 11f, accent, true).apply { gravity = Gravity.CENTER })
         setContentView(root)
     }
 
@@ -87,11 +87,14 @@ class MainActivity : Activity() {
             for (i in 0 until list.length()) {
                 val item = list.optJSONObject(i) ?: continue
                 val name = item.optString("name", "Fichier")
-                val category = item.optString("category", "Non classé")\n                if (!name.contains(query, ignoreCase = true) && !category.contains(query, ignoreCase = true)) continue
+                val category = item.optString("category", "Non classé")
+                if (!name.contains(query, ignoreCase = true) && !category.contains(query, ignoreCase = true)) continue
                 shown++
                 val uri = item.optString("uri", "")
-                entries.addView(label(name, 15f, Color.WHITE, true))\n                entries.addView(label("Catégorie : " + category, 12f, accent, false))
-                entries.addView(actionButton("Classer / modifier la catégorie") { editCategory(uri, category) { refreshEntries(search.text.toString()) } })\n                entries.addView(actionButton("Ouvrir") {
+                entries.addView(label(name, 15f, Color.WHITE, true))
+                entries.addView(label("Catégorie : " + category, 12f, accent, false))
+                entries.addView(actionButton("Classer / modifier la catégorie") { editCategory(uri, category) { refreshEntries(search.text.toString()) } })
+                entries.addView(actionButton("Ouvrir") {
                     try { startActivity(Intent(Intent.ACTION_VIEW).setData(Uri.parse(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
                     catch (_: Exception) { toast("Fichier indisponible : réimporte-le.") }
                 })
@@ -166,7 +169,27 @@ class MainActivity : Activity() {
 
     private fun readLibrary() = try { JSONArray(prefs.getString("library", "[]")) } catch (_: Exception) { JSONArray() }
 
-    private fun editCategory(uri: String, current: String, onSaved: () -> Unit) {\n        val field = EditText(this).apply { setText(current); hint = "Ex. Jeux, Musique, Documents" }\n        AlertDialog.Builder(this)\n            .setTitle("Catégoriser le fichier")\n            .setMessage("Choisis un nom de catégorie. Le fichier original ne sera pas déplacé.")\n            .setView(field)\n            .setNegativeButton("Annuler", null)\n            .setPositiveButton("Enregistrer") { _, _ ->\n                val category = field.text.toString().trim().ifEmpty { "Non classé" }\n                val list = readLibrary()\n                for (i in 0 until list.length()) {\n                    val item = list.optJSONObject(i) ?: continue\n                    if (item.optString("uri") == uri) item.put("category", category)\n                }\n                prefs.edit().putString("library", list.toString()).apply()\n                toast("Catégorie enregistrée.")\n                onSaved()\n            }.show()\n    }\n\n    private fun removeLibraryItem(uri: String) {
+    private fun editCategory(uri: String, current: String, onSaved: () -> Unit) {
+        val field = EditText(this).apply { setText(current); hint = "Ex. Jeux, Musique, Documents" }
+        AlertDialog.Builder(this)
+            .setTitle("Catégoriser le fichier")
+            .setMessage("Choisis un nom de catégorie. Le fichier original ne sera pas déplacé.")
+            .setView(field)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val category = field.text.toString().trim().ifEmpty { "Non classé" }
+                val list = readLibrary()
+                for (i in 0 until list.length()) {
+                    val item = list.optJSONObject(i) ?: continue
+                    if (item.optString("uri") == uri) item.put("category", category)
+                }
+                prefs.edit().putString("library", list.toString()).apply()
+                toast("Catégorie enregistrée.")
+                onSaved()
+            }.show()
+    }
+
+    private fun removeLibraryItem(uri: String) {
         val old = readLibrary()
         val updated = JSONArray()
         for (i in 0 until old.length()) {
