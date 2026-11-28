@@ -288,7 +288,7 @@ class MainActivity : Activity() {
         root.addView(actionButton("Choisir / modifier le dossier") { chooseFolder() })
         root.addView(label("Confidentialité", 18f, accent, true))
         root.addView(label("Priorité au stockage local. Aucun compte n'est requis. Les autorisations sont accordées par le sélecteur Android.", 13f, Color.LTGRAY, false))
-        root.addView(label("Version 0.2.0 · Android 8.0 minimum · Interface légère", 13f, Color.LTGRAY, false))
+        root.addView(label("Version 0.3.0 · Android 8.0 minimum · Interface légère", 13f, Color.LTGRAY, false))
         root.addView(actionButton("←  Accueil") { showDashboard() })
         setContentView(root)
     }
