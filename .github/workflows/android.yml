@@ -3,6 +3,8 @@ name: LeafPanel Android validation and APK
 on:
   push:
     branches: [ "main", "leafpanel-complete-0.5.0" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
