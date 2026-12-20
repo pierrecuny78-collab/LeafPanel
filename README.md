@@ -30,3 +30,23 @@ LeafPanel utilise le Storage Access Framework. L'utilisateur choisit expliciteme
 - Un client Desktop séparé est nécessaire pour Windows, Linux et macOS ; ce dépôt Android ne produit pas ces exécutables.
 - Une application Leaf tierce doit publier un AppWidgetProvider Android ou une interface d'intégration documentée. Une APK installée ne peut pas être transformée arbitrairement en widget.
 - Le fonctionnement reste local en priorité, sans compte LeafPanel obligatoire.
+
+## Version 0.6.0
+- Centre de contrôle des Leaf, distinct de LeafLauncherOS (l'accueil) : blocs
+  personnalisables (ordre, nom, taille, blocs personnalisés avec lien), recherche globale.
+- Nouveaux blocs : batterie, stockage, appareil, applications favorites/récentes, notes rapides.
+- Applications : filtres Leaf/favoris/récents, détails, paramètres Android.
+- Bibliothèque : catégories, favoris, import/export JSON fusionné sans écraser.
+- Sauvegarde complète JSON, thèmes, journal de crash, widget d'accueil mis à jour.
+- Anciens formats relus exactement (`widgets`, `widget_title_*`, `library`, `folder_uri`).
+
+## Version 0.7.0 (deuxième passe)
+- 21 types de blocs (+ calendrier, compte à rebours, presse-papiers, raccourcis
+  Android, Leaf en chiffres, sauvegarde, recherche globale, aide).
+- Démarrage plus rapide : panneau affiché tout de suite, applications chargées en
+  arrière-plan et mises en cache ; listes paginées, recherche sans accents.
+- Éditeur : dispositions prédéfinies (Essentiel, Complet, Applications, Minimal),
+  monter un bloc tout en haut. 25 dépôts Leaf listés et cherchables.
+- Notes multiples (ancienne note rapide conservée), bibliothèque triable avec
+  renommage d'affichage et notes par fichier, dernière sauvegarde affichée.
+- Export/import JSON v3 fusionné, anciens formats relus exactement.

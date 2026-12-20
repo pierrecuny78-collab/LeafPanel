@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.7.0 (deuxième passe)
+- 21 types de blocs, dispositions prédéfinies, notes multiples.
+- Démarrage plus rapide (applications en arrière-plan + cache), listes paginées.
+- Bibliothèque triable, renommage d'affichage, notes par fichier.
+- 25 dépôts Leaf cherchables, export/import JSON v3 fusionné.
+
 ## 0.3.0 (en préparation)
 - Gestionnaire des applications installées : détection des applications lançables, recherche par nom ou identifiant et lancement direct.
 - Déclaration Android de visibilité limitée aux applications disposant d'une activité de lancement.
