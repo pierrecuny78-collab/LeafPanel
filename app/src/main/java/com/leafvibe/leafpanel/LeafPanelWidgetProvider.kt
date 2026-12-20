@@ -71,6 +71,14 @@ class LeafPanelWidgetProvider : AppWidgetProvider() {
         "recent_apps" -> "Applications récentes"
         "github" -> "Projets GitHub"
         "settings" -> "Réglages"
+        "calendar" -> "Calendrier"
+        "countdown" -> "Compte à rebours"
+        "clipboard" -> "Presse-papiers"
+        "system" -> "Raccourcis Android"
+        "leaf_stats" -> "Mes Leaf en chiffres"
+        "backup" -> "Sauvegarde"
+        "global_search" -> "Recherche globale"
+        "help" -> "Aide"
         else -> "Widget"
     }
 

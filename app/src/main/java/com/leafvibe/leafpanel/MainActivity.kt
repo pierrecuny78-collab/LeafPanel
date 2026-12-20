@@ -15,6 +15,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -52,6 +54,10 @@ abstract class LeafBase : Activity() {
     protected val cardBg: Int get() = if (dark) Color.rgb(24, 36, 54) else Color.WHITE
     protected val ink: Int get() = if (dark) Color.WHITE else Color.rgb(24, 34, 28)
     protected val muted: Int get() = if (dark) Color.rgb(178, 192, 208) else Color.rgb(92, 108, 98)
+    /** Mode calme : aucune animation. Le mode sûr l'implique. */
+    protected val calm: Boolean get() = prefs.getBoolean("ui_calm", false) || prefs.getBoolean("ui_safe", false)
+    /** Densité compacte : cartes plus serrées, plus de contenu visible d'un coup. */
+    protected val compact: Boolean get() = prefs.getBoolean("ui_compact", false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,8 +127,8 @@ abstract class LeafBase : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(cardBg, 18)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(5), 0, dp(5)) }
+            setPadding(dp(16), dp(if (compact) 8 else 12), dp(16), dp(if (compact) 8 else 12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(if (compact) 3 else 5), 0, dp(if (compact) 3 else 5)) }
             build()
         }
 
@@ -149,6 +155,31 @@ abstract class LeafBase : Activity() {
         })
     }
 
+    private val debounceHandler = Handler(Looper.getMainLooper())
+    private var debounceToken: Runnable? = null
+    /** Comme onTextChanged, mais attend une courte pause de frappe (fluidité). */
+    protected fun onTextChangedDebounced(field: EditText, delayMs: Long = 180, action: (String) -> Unit) {
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                debounceToken?.let { debounceHandler.removeCallbacks(it) }
+                val text = s?.toString() ?: ""
+                val token = Runnable { action(text) }
+                debounceToken = token
+                debounceHandler.postDelayed(token, delayMs)
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
+    /** Travail lourd hors du fil d'affichage, résultat revenu sur l'écran. */
+    protected fun <T> runBackground(work: () -> T, done: (T) -> Unit) {
+        Thread {
+            val result = try { work() } catch (_: Exception) { null }
+            if (result != null) runOnUiThread { if (!isFinishing && !isDestroyed) done(result) }
+        }.start()
+    }
+
     /** Écran racine : en-tête + zone défilante. Tout le contenu est visible dès l'entrée. */
     protected fun screen(subtitle: String, build: LinearLayout.() -> Unit) {
         val root = LinearLayout(this).apply {
@@ -162,6 +193,10 @@ abstract class LeafBase : Activity() {
         content.addView(tv("$appTitle · $versionLabel · données 100 % locales, aucun compte", 11f, false, muted).apply { gravity = Gravity.CENTER })
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        if (!calm) {
+            root.alpha = 0f; root.translationY = dp(10).toFloat()
+            root.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        }
     }
 
     protected fun section(container: LinearLayout, title: String) {
@@ -276,6 +311,13 @@ abstract class LeafBase : Activity() {
                 prefs.edit().putBoolean("ui_safe", !safe).apply(); rebuild()
             })
             addView(tv("Le mode sûr coupe les effets et garde l'écran simple si quelque chose se ferme.", 12f, false, muted))
+            val calmOn = prefs.getBoolean("ui_calm", false)
+            addView(wideBtn(if (calmOn) "🍃 Mode calme : activé, aucune animation (toucher pour désactiver)" else "🍃 Mode calme : désactivé (animations légères)") {
+                prefs.edit().putBoolean("ui_calm", !calmOn).apply(); rebuild()
+            })
+            addView(wideBtn(if (compact) "▦ Densité compacte : activée (plus de contenu visible)" else "▦ Densité compacte : désactivée") {
+                prefs.edit().putBoolean("ui_compact", !compact).apply(); rebuild()
+            })
         })
         container.addView(card {
             addView(tv("🩺 Journal de crash", 16f, true))
@@ -338,6 +380,17 @@ fun fmtNum(value: Double): String {
 fun parseNum(text: String): Double? =
     text.trim().replace(" ", "").replace("\u202F", "").replace(',', '.').toDoubleOrNull()
 
+/** Minuscules sans accents : « geometrie » trouve « Géométrie ». */
+fun normalizeText(text: String): String =
+    java.text.Normalizer.normalize(text.lowercase(Locale.FRANCE), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+
+fun matchesQuery(haystack: String, query: String): Boolean {
+    if (query.isBlank()) return true
+    val hay = normalizeText(haystack)
+    return normalizeText(query).split(Regex("\\s+")).filter { it.isNotBlank() }.all { hay.contains(it) }
+}
+
 data class BlockDef(val id: String, val title: String, val description: String)
 
 val BLOCK_CATALOG = listOf(
@@ -353,24 +406,58 @@ val BLOCK_CATALOG = listOf(
     BlockDef("github", "⌘ Projets GitHub", "Les dépôts Leaf de Pierre"),
     BlockDef("notes", "📝 Notes rapides", "Un bloc-notes local dans le panneau"),
     BlockDef("sound", "🎵 LeafSound", "Point d'intégration son (contrat à venir)"),
-    BlockDef("settings", "⚙ Réglages", "Thème, journal de crash, sauvegarde complète")
+    BlockDef("settings", "⚙ Réglages", "Thème, journal de crash, sauvegarde complète"),
+    BlockDef("calendar", "📅 Calendrier", "Jour, semaine, jours restants dans l'année"),
+    BlockDef("countdown", "⏳ Compte à rebours", "Un événement à venir, jours restants"),
+    BlockDef("clipboard", "📋 Presse-papiers", "Voir, copier ou effacer le texte copié"),
+    BlockDef("system", "🎛 Raccourcis Android", "Wi-Fi, Bluetooth, affichage, son, batterie"),
+    BlockDef("leaf_stats", "🌿 Mes Leaf en chiffres", "Installées, favoris, récents, bibliothèque"),
+    BlockDef("backup", "💾 Sauvegarde", "Exporter / importer tout le panneau en JSON"),
+    BlockDef("global_search", "🔎 Recherche globale", "Blocs, applications, bibliothèque, dépôts"),
+    BlockDef("help", "❓ Aide & gestes", "Comment piloter ton panneau")
+)
+
+/** Dispositions prédéfinies de l'éditeur. */
+val PANEL_PRESETS = listOf(
+    "Essentiel" to listOf("clock", "leaf_modules", "library", "battery", "quick_apps"),
+    "Complet" to listOf("clock", "calendar", "leaf_stats", "leaf_modules", "library", "quick_apps",
+        "fav_apps", "recent_apps", "battery", "storage", "device", "notes", "countdown", "backup", "settings"),
+    "Applications" to listOf("global_search", "quick_apps", "fav_apps", "recent_apps", "leaf_modules"),
+    "Minimal" to listOf("clock", "leaf_modules", "notes")
 )
 val DEFAULT_BLOCKS = listOf("clock", "leaf_modules", "library", "battery", "quick_apps")
 val LEAF_REPOS = listOf(
-    "LeafAnecdote", "LeafGeometry", "LeafConvert", "LeafPanel", "LeafGIF", "LeafMeme",
-    "LeafFrancais", "LeafLauncherOS", "LeafInstagramRecovery", "LeafLock"
+    "LeafAlarm", "LeafDraw", "LeafTasks", "LeafTime", "LeafAutoHome", "LeafConference",
+    "LeafMedia", "LeafObservatoire", "LeafTV", "LeafPodcast", "LeafPhoto", "LeafScanner",
+    "LeafAnecdote", "LeafGeometry", "LeafConvert", "LeafPanel", "LeafRepair", "LeafRecovery",
+    "LeafPinterestRecovery", "LeafGIF", "LeafMeme", "LeafFrancais", "LeafLauncherOS",
+    "LeafInstagramRecovery", "LeafLock"
 )
 
 class MainActivity : LeafBase() {
     override val prefsName = "leafpanel"
     override val appTitle = "LeafPanel"
-    override val versionLabel = "version 0.6.0"
+    override val versionLabel = "version 0.7.0"
     override val defaultAccent = Color.rgb(34, 197, 94)
 
     private var appFilter = "Tout"
     private var libraryFilter = "Tout"
+    private var librarySort = "Ajoutés"
+    private var appsShown = 40
+    private var libraryShown = 40
+    private var onDashboard = true
+    // Cache des applications installées : interrogé une seule fois, en arrière-plan.
+    private var appsCache: List<android.content.pm.ResolveInfo>? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); showDashboard() }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        showDashboard()
+        runBackground({ queryInstalledApps() }) { apps ->
+            val firstLoad = appsCache == null
+            appsCache = apps
+            if (firstLoad && onDashboard) showDashboard()
+        }
+    }
 
     // Ancien format relu exactement : widgets = ["clock","leaf_modules",...], widget_title_<id>,
     // library = [{name,uri,category}], folder_uri.
@@ -414,15 +501,19 @@ class MainActivity : LeafBase() {
 
     private fun saveLibrary(array: JSONArray) { prefs.edit().putString("library", array.toString()).apply() }
 
-    private fun installedApps(): List<android.content.pm.ResolveInfo> {
+    private fun queryInstalledApps(): List<android.content.pm.ResolveInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return try {
             packageManager.queryIntentActivities(intent, 0)
                 .filter { it.activityInfo.packageName != packageName }
                 .distinctBy { it.activityInfo.packageName }
-                .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.FRANCE) }
+                .sortedBy { normalizeText(it.loadLabel(packageManager).toString()) }
         } catch (_: Exception) { emptyList() }
     }
+
+    /** Depuis le cache ; le premier chargement se fait en arrière-plan au démarrage. */
+    private fun installedApps(): List<android.content.pm.ResolveInfo> =
+        appsCache ?: queryInstalledApps().also { appsCache = it }
 
     private fun leafApps() = installedApps().filter {
         it.activityInfo.packageName.lowercase(Locale.ROOT).contains("leaf") ||
@@ -460,8 +551,42 @@ class MainActivity : LeafBase() {
         "notes" -> (prefs.getString("quick_note", "") ?: "").ifBlank { "Toucher pour écrire une note rapide" }
         "sound" -> "Espace réservé à la connexion LeafSound"
         "settings" -> "Thème, sauvegarde, journal de crash"
+        "calendar" -> calendarText()
+        "countdown" -> countdownText()
+        "clipboard" -> clipboardText().ifBlank { "Presse-papiers vide" }.take(80)
+        "system" -> "Wi-Fi, Bluetooth, affichage, son, batterie, applications"
+        "leaf_stats" -> "${leafApps().size} Leaf installée(s) · ${stringListPref("fav_apps").size} favorite(s) · ${readLibrary().length()} fichier(s)"
+        "backup" -> prefs.getString("last_backup", null)?.let { "Dernière sauvegarde : $it" } ?: "Aucune sauvegarde exportée pour le moment"
+        "global_search" -> "Blocs, applications, bibliothèque et dépôts Leaf"
+        "help" -> "Gestes, blocs et sauvegarde expliqués simplement"
         else -> customBlocks().firstOrNull { it.optString("id") == id }?.optString("url", "") ?: "Bloc personnalisé"
     }
+
+    private fun calendarText(): String {
+        val cal = java.util.Calendar.getInstance()
+        val dayOfYear = cal.get(java.util.Calendar.DAY_OF_YEAR)
+        val daysInYear = cal.getActualMaximum(java.util.Calendar.DAY_OF_YEAR)
+        return SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date()) +
+            " · semaine ${cal.get(java.util.Calendar.WEEK_OF_YEAR)} · jour $dayOfYear/$daysInYear" +
+            " · ${daysInYear - dayOfYear} jour(s) restant(s) dans l'année"
+    }
+
+    private fun countdownText(): String {
+        val title = prefs.getString("countdown_title", "") ?: ""
+        val target = prefs.getLong("countdown_target", 0L)
+        if (title.isBlank() || target <= 0L) return "Toucher pour choisir un événement à venir"
+        val days = (target - System.currentTimeMillis()) / 86400000L
+        return when {
+            days > 0 -> "$title : plus que $days jour(s) 🎉"
+            days == 0L -> "$title : c'est aujourd'hui 🎉"
+            else -> "$title : passé depuis ${-days} jour(s)"
+        }
+    }
+
+    private fun clipboardText(): String = try {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+    } catch (_: Exception) { "" }
 
     private fun openBlock(id: String) {
         when (id) {
@@ -473,10 +598,15 @@ class MainActivity : LeafBase() {
             }
             "storage" -> showSettings()
             "github" -> showModules()
-            "notes" -> prompt("Note rapide", "Ta note…", prefs.getString("quick_note", "") ?: "") { text ->
-                prefs.edit().putString("quick_note", text).apply(); toast("Note enregistrée dans le panneau."); showDashboard()
-            }
-            "settings", "battery", "device" -> showSettings()
+            "notes" -> showNotes()
+            "settings", "battery", "device", "backup" -> showSettings()
+            "calendar" -> toast(calendarText())
+            "countdown" -> editCountdown()
+            "clipboard" -> showClipboard()
+            "system" -> showSystemShortcuts()
+            "leaf_stats" -> showModules()
+            "global_search" -> showDashboard()
+            "help" -> showHelp()
             "clock" -> toast(SimpleDateFormat("EEEE d MMMM yyyy · HH:mm:ss", Locale.FRANCE).format(Date()))
             "sound" -> toast("LeafSound n'a pas encore de contrat d'intégration : ce bloc attend sa connexion.")
             else -> {
@@ -488,6 +618,7 @@ class MainActivity : LeafBase() {
 
     private fun showDashboard() {
         backAction = null
+        onDashboard = true
         screen("Ton centre de contrôle des Leaf — distinct de LeafLauncherOS (l'accueil) : ici, on pilote, on classe et on retrouve tout.") {
             val currentBlocks = blocks()
             addView(tv("${currentBlocks.size} bloc(s) · ${leafApps().size} Leaf installée(s) · ${readLibrary().length()} fichier(s) · 🔋 ${batteryText()}", 13f, true, accent))
@@ -495,16 +626,24 @@ class MainActivity : LeafBase() {
             addView(search)
             val searchBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(searchBox)
-            onTextChanged(search) { query ->
+            onTextChangedDebounced(search) { query ->
                 searchBox.removeAllViews()
-                if (query.isBlank()) return@onTextChanged
-                val q = query.lowercase(Locale.FRANCE)
-                BLOCK_CATALOG.filter { it.title.lowercase(Locale.FRANCE).contains(q) }
+                if (query.isBlank()) return@onTextChangedDebounced
+                BLOCK_CATALOG.filter { matchesQuery(it.title + " " + it.description, query) }
                     .forEach { block -> searchBox.addView(btn(block.title) { openBlock(block.id) }) }
                 installedApps().filter {
-                    it.loadLabel(packageManager).toString().lowercase(Locale.FRANCE).contains(q)
+                    matchesQuery(it.loadLabel(packageManager).toString() + " " + it.activityInfo.packageName, query)
                 }.take(8).forEach { info ->
                     searchBox.addView(btn("▶ " + info.loadLabel(packageManager)) { launchApp(info.activityInfo.packageName) })
+                }
+                val library = readLibrary()
+                (0 until library.length()).mapNotNull { library.optJSONObject(it) }
+                    .filter { matchesQuery(it.optString("name") + " " + it.optString("category"), query) }
+                    .take(5).forEach { item ->
+                        searchBox.addView(btn("📦 " + item.optString("name")) { showLibrary() })
+                    }
+                LEAF_REPOS.filter { matchesQuery(it, query) }.take(5).forEach { repo ->
+                    searchBox.addView(btn("⌘ $repo") { openUrl("https://github.com/pierrecuny78-collab/$repo") })
                 }
             }
             section(this, "🧩 MON PANNEAU")
@@ -541,7 +680,8 @@ class MainActivity : LeafBase() {
                 addView(row)
                 addView(wideBtn("⚙ Réglages, appareil et stockage") { showSettings() })
             })
-            settingsBlock(this) { showDashboard() }
+            // Réglages complets dans le bloc ⚙ / l'écran Réglages : pas de doublon ici,
+            // le panneau démarre plus vite et reste lisible.
         }
     }
 
@@ -571,6 +711,9 @@ class MainActivity : LeafBase() {
                     row.addView(btn(if (large) "Taille : grand" else "Taille : compact") {
                         prefs.edit().putString("widget_size_$id", if (large) "compact" else "large").apply(); showEditor()
                     })
+                    row.addView(btn("⤒ Haut") {
+                        if (index > 0) { list.removeAt(index); list.add(0, id); saveBlocks(list); showEditor() }
+                    })
                     row.addView(btn("× Retirer") {
                         confirm("Retirer ce bloc ?", "« ${blockTitle(id)} » quittera le panneau. Tes données ne sont pas supprimées.") {
                             list.removeAt(index); saveBlocks(list); showEditor()
@@ -579,6 +722,17 @@ class MainActivity : LeafBase() {
                     addView(row)
                 })
             }
+            section(this, "🎛 DISPOSITIONS PRÉDÉFINIES")
+            addView(card {
+                addView(tv("Appliquer une disposition remplace l'ordre actuel des blocs. Bibliothèque, favoris et notes restent intacts.", 12f, false, muted))
+                PANEL_PRESETS.forEach { (name, preset) ->
+                    addView(wideBtn("$name (${preset.size} blocs)") {
+                        confirm("Appliquer « $name » ?", "Tes blocs actuels seront remplacés par cette disposition.") {
+                            saveBlocks(preset); toast("Disposition « $name » appliquée."); showEditor()
+                        }
+                    })
+                }
+            })
             section(this, "＋ AJOUTER UN BLOC")
             addView(card {
                 BLOCK_CATALOG.filter { it.id !in list }.forEach { block ->
@@ -620,6 +774,7 @@ class MainActivity : LeafBase() {
 
     private fun showApps() {
         backAction = { showDashboard() }
+        onDashboard = false
         screen("Applications installées : LeafPanel ne désinstalle rien et ne modifie aucune application.") {
             addView(wideBtn("← Retour au panneau") { showDashboard() })
             val filters = listOf("Tout", "🌿 Leaf", "⭐ Favoris", "🕘 Récents")
@@ -640,20 +795,19 @@ class MainActivity : LeafBase() {
                     else -> all
                 }
                 if (query.isNotBlank()) {
-                    val q = query.lowercase(Locale.FRANCE)
                     items = items.filter {
-                        it.loadLabel(packageManager).toString().lowercase(Locale.FRANCE).contains(q) ||
-                            it.activityInfo.packageName.lowercase(Locale.ROOT).contains(q)
+                        matchesQuery(it.loadLabel(packageManager).toString() + " " + it.activityInfo.packageName, query)
                     }
                 }
                 listBox.addView(tv("${items.size} application(s)", 12f, true, accent))
                 if (items.isEmpty()) listBox.addView(tv("Aucune application correspondante.", 14f, false, muted))
-                items.take(120).forEach { info ->
+                items.take(appsShown).forEach { info ->
                     val name = info.loadLabel(packageManager).toString()
                     val pkg = info.activityInfo.packageName
                     listBox.addView(card {
                         addView(tv((if (pkg in favs) "⭐ " else "") + name, 16f, true))
-                        addView(tv(pkg, 11f, false, muted))
+                        val version = try { packageManager.getPackageInfo(pkg, 0).versionName ?: "" } catch (_: Exception) { "" }
+                        addView(tv(pkg + if (version.isNotBlank()) " · version $version" else "", 11f, false, muted))
                         val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
                         row.addView(btn("▶ Lancer", true) { launchApp(pkg) })
                         row.addView(btn(if (pkg in favs) "⭐ Retirer" else "☆ Favori") {
@@ -665,11 +819,13 @@ class MainActivity : LeafBase() {
                         addView(row)
                     })
                 }
-                if (items.size > 120) listBox.addView(tv("… et ${items.size - 120} autres : affine avec la recherche.", 12f, false, muted))
+                if (items.size > appsShown) listBox.addView(wideBtn("⬇ Afficher plus (${items.size - appsShown} restantes)", true) {
+                    appsShown += 40; refresh(query)
+                })
             }
-            onTextChanged(search) { refresh(it) }
+            onTextChangedDebounced(search) { appsShown = 40; refresh(it) }
             refresh()
-            addView(wideBtn("↻ Actualiser la liste") { showApps() })
+            addView(wideBtn("↻ Actualiser la liste") { appsCache = null; showApps() })
         }
     }
 
@@ -690,6 +846,7 @@ class MainActivity : LeafBase() {
 
     private fun showLibrary() {
         backAction = { showDashboard() }
+        onDashboard = false
         screen("Bibliothèque : tes fichiers restent référencés sur cet appareil, ni copiés ni envoyés. Les originaux ne sont jamais modifiés.") {
             addView(wideBtn("← Retour au panneau") { showDashboard() })
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -700,7 +857,15 @@ class MainActivity : LeafBase() {
             val library = readLibrary()
             val categories = listOf("Tout", "⭐ Favoris") +
                 (0 until library.length()).mapNotNull { library.optJSONObject(it)?.optString("category", "Non classé") }.distinct()
-            addView(chipRow(categories, libraryFilter) { libraryFilter = it; showLibrary() })
+            addView(chipRow(categories, libraryFilter) { libraryFilter = it; libraryShown = 40; showLibrary() })
+            addView(tv("Trier par", 12f, true, accent))
+            addView(chipRow(listOf("Ajoutés", "Nom A → Z", "Catégorie", "Favoris d'abord"), librarySort) {
+                librarySort = it; libraryShown = 40; showLibrary()
+            })
+            val counts = (0 until library.length()).mapNotNull { library.optJSONObject(it)?.optString("category", "Non classé") }
+                .groupingBy { it }.eachCount()
+            if (counts.isNotEmpty()) addView(tv(counts.entries.sortedByDescending { it.value }
+                .joinToString(" · ") { "${it.key} : ${it.value}" }, 12f, false, muted))
             val search = input("🔎 Rechercher dans la bibliothèque…")
             addView(search)
             val listBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -709,21 +874,36 @@ class MainActivity : LeafBase() {
                 listBox.removeAllViews()
                 val list = readLibrary()
                 var shown = 0
-                for (i in 0 until list.length()) {
-                    val item = list.optJSONObject(i) ?: continue
+                var matched = 0
+                val items = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.let { all ->
+                    when (librarySort) {
+                        "Nom A → Z" -> all.sortedBy { normalizeText(it.optString("name")) }
+                        "Catégorie" -> all.sortedWith(compareBy({ normalizeText(it.optString("category")) }, { normalizeText(it.optString("name")) }))
+                        "Favoris d'abord" -> all.sortedBy { if (it.optBoolean("favorite", false)) 0 else 1 }
+                        else -> all
+                    }
+                }
+                for (item in items) {
                     val name = item.optString("name", "Fichier")
                     val category = item.optString("category", "Non classé")
                     val favorite = item.optBoolean("favorite", false)
                     if (libraryFilter == "⭐ Favoris" && !favorite) continue
                     if (libraryFilter != "Tout" && libraryFilter != "⭐ Favoris" && category != libraryFilter) continue
-                    if (query.isNotBlank() && !name.contains(query, true) && !category.contains(query, true)) continue
+                    if (query.isNotBlank() && !matchesQuery(name + " " + category + " " + item.optString("note"), query)) continue
+                    matched++
+                    if (shown >= libraryShown) continue
                     shown++
                     val uri = item.optString("uri", "")
                     listBox.addView(card {
                         addView(tv((if (favorite) "⭐ " else "") + name, 15f, true))
                         addView(tv("Catégorie : $category", 12f, true, accent))
+                        val note = item.optString("note", "")
+                        if (note.isNotBlank()) addView(tv("📝 $note", 12f, false, muted))
                         val buttons = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
                         buttons.addView(btn("Ouvrir", true) {
+                            val recents = stringListPref("recent_files_v3")
+                            recents.remove(uri); recents.add(0, uri)
+                            saveStringListPref("recent_files_v3", recents.take(20))
                             try {
                                 startActivity(Intent(Intent.ACTION_VIEW).setData(Uri.parse(uri))
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -736,6 +916,14 @@ class MainActivity : LeafBase() {
                             prompt("Catégorie du fichier", "Ex. APK, JSON, Jeux, Documents", category) { newCategory ->
                                 item.put("category", newCategory.ifBlank { "Non classé" })
                                 saveLibrary(list); toast("Catégorie enregistrée."); showLibrary()
+                            }
+                        })
+                        buttons.addView(btn("✎ Nom / note") {
+                            prompt("Nom affiché", "Nom du fichier", name) { newName ->
+                                if (newName.isNotBlank()) item.put("name", newName)
+                                prompt("Note (facultative)", "Ta note sur ce fichier…", item.optString("note", "")) { newNote ->
+                                    item.put("note", newNote); saveLibrary(list); toast("Fiche mise à jour."); showLibrary()
+                                }
                             }
                         })
                         buttons.addView(btn("Retirer") {
@@ -751,15 +939,19 @@ class MainActivity : LeafBase() {
                         addView(buttons)
                     })
                 }
-                if (shown == 0) listBox.addView(tv("Aucun fichier correspondant. Importe ton premier fichier avec le bouton ci-dessus.", 14f, false, muted))
+                if (matched == 0) listBox.addView(tv("Aucun fichier correspondant. Importe ton premier fichier avec le bouton ci-dessus.", 14f, false, muted))
+                if (matched > libraryShown) listBox.addView(wideBtn("⬇ Afficher plus (${matched - libraryShown} restants)", true) {
+                    libraryShown += 40; refresh(query)
+                })
             }
-            onTextChanged(search) { refresh(it) }
+            onTextChangedDebounced(search) { libraryShown = 40; refresh(it) }
             refresh()
         }
     }
 
     private fun showModules() {
         backAction = { showDashboard() }
+        onDashboard = false
         screen("Modules Leaf : applications détectées sur le téléphone et dépôts GitHub du projet.") {
             addView(wideBtn("← Retour au panneau") { showDashboard() })
             section(this, "🌿 INSTALLÉES SUR CE TÉLÉPHONE")
@@ -772,11 +964,24 @@ class MainActivity : LeafBase() {
                     addView(btn("▶ Lancer", true) { launchApp(info.activityInfo.packageName) })
                 })
             }
-            section(this, "⌘ DÉPÔTS GITHUB")
-            addView(card {
-                LEAF_REPOS.forEach { repo ->
-                    addView(wideBtn("🌿 $repo") { openUrl("https://github.com/pierrecuny78-collab/$repo") })
+            section(this, "⌘ DÉPÔTS GITHUB (${LEAF_REPOS.size})")
+            val repoSearch = input("🔎 Rechercher un dépôt Leaf…")
+            addView(repoSearch)
+            val repoBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(repoBox)
+            fun refreshRepos(q: String) {
+                repoBox.removeAllViews()
+                val installedNames = leafApps().map { normalizeText(it.loadLabel(packageManager).toString()) }
+                LEAF_REPOS.filter { matchesQuery(it, q) }.forEach { repo ->
+                    val installed = normalizeText(repo) in installedNames
+                    repoBox.addView(wideBtn("🌿 $repo" + if (installed) " · installée ✅" else "") {
+                        openUrl("https://github.com/pierrecuny78-collab/$repo")
+                    })
                 }
+            }
+            onTextChangedDebounced(repoSearch) { refreshRepos(it) }
+            refreshRepos("")
+            addView(card {
                 addView(tv("Une APK installée ne peut pas être transformée en widget : chaque Leaf doit publier son propre widget ou un contrat d'intégration, comme celui de LeafPanel.", 12f, false, muted))
             })
         }
@@ -784,6 +989,7 @@ class MainActivity : LeafBase() {
 
     private fun showSettings() {
         backAction = { showDashboard() }
+        onDashboard = false
         screen("Réglages, appareil, stockage et sauvegarde complète du panneau.") {
             addView(wideBtn("← Retour au panneau") { showDashboard() })
             addView(card {
@@ -810,7 +1016,11 @@ class MainActivity : LeafBase() {
                 addView(tv("💾 Sauvegarde complète", 16f, true))
                 addView(tv("Blocs, noms, bibliothèque, favoris et note rapide dans un seul JSON. L'import fusionne sans écraser.", 13f, false, muted))
                 val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-                row.addView(btn("⬇ Exporter tout", true) { exportJson("LeafPanel-sauvegarde.json", exportData()) })
+                row.addView(btn("⬇ Exporter tout", true) {
+                    prefs.edit().putString("last_backup",
+                        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date())).apply()
+                    exportJson("LeafPanel-sauvegarde.json", exportData())
+                })
                 row.addView(btn("⬆ Importer") { importJson { text -> importData(text) } })
                 row.addView(btn("📋 Copier") { copyText(exportData()) })
                 addView(row)
@@ -820,6 +1030,142 @@ class MainActivity : LeafBase() {
                 addView(tv("Priorité au stockage local, aucun compte requis. Les autorisations de fichiers sont accordées par le sélecteur Android, fichier par fichier ou dossier par dossier.", 13f, false, muted))
             })
             settingsBlock(this) { showSettings() }
+        }
+    }
+
+    /** Notes multiples ; l'ancienne note rapide (quick_note) reste la première, intacte. */
+    private fun showNotes() {
+        backAction = { showDashboard() }
+        onDashboard = false
+        screen("Notes rapides du panneau, enregistrées localement.") {
+            addView(wideBtn("← Retour au panneau") { showDashboard() })
+            val notes = stringListPref("notes_v3")
+            val legacy = prefs.getString("quick_note", "") ?: ""
+            if (legacy.isNotBlank() && legacy !in notes) notes.add(0, legacy)
+            if (notes.isEmpty()) addView(tv("Aucune note pour le moment.", 14f, false, muted))
+            notes.forEachIndexed { index, note ->
+                addView(card {
+                    addView(tv(note, 15f))
+                    val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                    row.addView(btn("✎ Modifier") {
+                        prompt("Modifier la note", "Ta note…", note) { text ->
+                            if (text.isNotBlank()) {
+                                notes[index] = text
+                                saveStringListPref("notes_v3", notes)
+                                if (index == 0) prefs.edit().putString("quick_note", text).apply()
+                                showNotes()
+                            }
+                        }
+                    })
+                    row.addView(btn("Copier") { copyText(note) })
+                    row.addView(btn("Partager") { shareText("Note LeafPanel", note) })
+                    row.addView(btn("🗑") {
+                        confirm("Supprimer cette note ?", note.take(80)) {
+                            notes.removeAt(index)
+                            saveStringListPref("notes_v3", notes)
+                            if (index == 0) prefs.edit().putString("quick_note", notes.firstOrNull() ?: "").apply()
+                            showNotes()
+                        }
+                    })
+                    addView(row)
+                })
+            }
+            addView(wideBtn("＋ Nouvelle note", true) {
+                prompt("Nouvelle note", "Ta note…") { text ->
+                    if (text.isNotBlank()) {
+                        notes.add(0, text)
+                        saveStringListPref("notes_v3", notes)
+                        prefs.edit().putString("quick_note", text).apply()
+                        showNotes()
+                    }
+                }
+            })
+        }
+    }
+
+    private fun editCountdown() {
+        prompt("Événement à venir", "Ex. Anniversaire, Vacances…", prefs.getString("countdown_title", "") ?: "") { title ->
+            if (title.isBlank()) return@prompt
+            prompt("Dans combien de jours ?", "Ex. 30") { daysText ->
+                val days = daysText.trim().toLongOrNull()
+                if (days == null || days < 0) { toast("Nombre de jours invalide."); return@prompt }
+                prefs.edit().putString("countdown_title", title)
+                    .putLong("countdown_target", System.currentTimeMillis() + days * 86400000L).apply()
+                toast(countdownText()); showDashboard()
+            }
+        }
+    }
+
+    private fun showClipboard() {
+        backAction = { showDashboard() }
+        onDashboard = false
+        screen("Presse-papiers du téléphone.") {
+            addView(wideBtn("← Retour au panneau") { showDashboard() })
+            val text = clipboardText()
+            addView(card {
+                addView(tv(if (text.isBlank()) "Le presse-papiers est vide. Copie un texte dans une autre application, puis reviens ici." else text.take(2000), 15f))
+                if (text.isNotBlank()) addView(tv("${text.length} caractère(s)", 12f, false, muted))
+            })
+            if (text.isNotBlank()) {
+                addView(wideBtn("📝 Enregistrer comme note du panneau", true) {
+                    val notes = stringListPref("notes_v3"); notes.add(0, text)
+                    saveStringListPref("notes_v3", notes)
+                    prefs.edit().putString("quick_note", text).apply()
+                    toast("Texte enregistré dans les notes.")
+                })
+                addView(wideBtn("Partager ce texte") { shareText("Presse-papiers", text) })
+                addView(wideBtn("🗑 Effacer le presse-papiers") {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    toast("Presse-papiers effacé."); showClipboard()
+                })
+            }
+        }
+    }
+
+    private fun showSystemShortcuts() {
+        backAction = { showDashboard() }
+        onDashboard = false
+        screen("Raccourcis vers les réglages Android. LeafPanel ne modifie rien tout seul.") {
+            addView(wideBtn("← Retour au panneau") { showDashboard() })
+            val shortcuts = listOf(
+                "📶 Wi-Fi" to android.provider.Settings.ACTION_WIFI_SETTINGS,
+                "🔵 Bluetooth" to android.provider.Settings.ACTION_BLUETOOTH_SETTINGS,
+                "☀ Affichage" to android.provider.Settings.ACTION_DISPLAY_SETTINGS,
+                "🔊 Son" to android.provider.Settings.ACTION_SOUND_SETTINGS,
+                "🔋 Batterie" to android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS,
+                "📱 Applications" to android.provider.Settings.ACTION_APPLICATION_SETTINGS,
+                "💾 Stockage" to android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
+                "⚙ Tous les réglages" to android.provider.Settings.ACTION_SETTINGS
+            )
+            addView(card {
+                shortcuts.forEach { (label, action) ->
+                    addView(wideBtn(label) {
+                        try { startActivity(Intent(action)) }
+                        catch (_: Exception) { toast("Réglage indisponible sur cet appareil.") }
+                    })
+                }
+            })
+        }
+    }
+
+    private fun showHelp() {
+        backAction = { showDashboard() }
+        onDashboard = false
+        screen("Aide LeafPanel, en mots simples.") {
+            addView(wideBtn("← Retour au panneau") { showDashboard() })
+            addView(card {
+                addView(tv("🧩 Les blocs", 16f, true))
+                addView(tv("Ton panneau est fait de blocs. « Modifier mon panneau » permet d'en ajouter (${BLOCK_CATALOG.size} types), de les déplacer, renommer et changer leur taille, ou d'appliquer une disposition prédéfinie.", 14f))
+                addView(tv("🔎 Tout retrouver", 16f, true))
+                addView(tv("La recherche en haut du panneau trouve les blocs, les applications, les fichiers de la bibliothèque et les dépôts Leaf, sans tenir compte des accents.", 14f))
+                addView(tv("📦 Bibliothèque", 16f, true))
+                addView(tv("Les fichiers importés restent référencés sur le téléphone : les originaux ne sont jamais modifiés ni supprimés. Tu peux les classer, renommer l'affichage et ajouter une note.", 14f))
+                addView(tv("💾 Sauvegarde", 16f, true))
+                addView(tv("« Exporter tout (JSON) » sauvegarde blocs, bibliothèque, favoris et notes. L'import fusionne sans écraser. Pense à exporter avant de changer de téléphone.", 14f))
+                addView(tv("🌿 LeafPanel et LeafLauncherOS", 16f, true))
+                addView(tv("LeafLauncherOS est l'accueil du téléphone ; LeafPanel est le centre de contrôle. Installer une nouvelle version se fait par-dessus l'ancienne, sans désinstaller, pour garder tes données.", 14f))
+            })
         }
     }
 
@@ -879,7 +1225,7 @@ class MainActivity : LeafBase() {
 
     private fun exportData(): String {
         val root = JSONObject()
-        root.put("app", "LeafPanel").put("version", 2)
+        root.put("app", "LeafPanel").put("version", 3)
         root.put("widgets", JSONArray(blocks()))
         val titles = JSONObject()
         blocks().forEach { id -> prefs.getString("widget_title_$id", null)?.let { titles.put(id, it) } }
@@ -888,6 +1234,13 @@ class MainActivity : LeafBase() {
         root.put("fav_apps", JSONArray(stringListPref("fav_apps")))
         root.put("custom_blocks", jsonArrayPref("custom_blocks"))
         root.put("quick_note", prefs.getString("quick_note", "") ?: "")
+        root.put("notes", JSONArray(stringListPref("notes_v3")))
+        root.put("recent_apps", JSONArray(stringListPref("recent_apps")))
+        root.put("countdown_title", prefs.getString("countdown_title", "") ?: "")
+        root.put("countdown_target", prefs.getLong("countdown_target", 0L))
+        val sizes = JSONObject()
+        blocks().forEach { id -> prefs.getString("widget_size_$id", null)?.let { sizes.put(id, it) } }
+        root.put("widget_sizes", sizes)
         return root.toString(2)
     }
 
@@ -923,6 +1276,13 @@ class MainActivity : LeafBase() {
                 }
             }
             saveLibrary(list)
+            val notes = stringListPref("notes_v3")
+            val importedNotes = root.optJSONArray("notes") ?: JSONArray()
+            for (i in 0 until importedNotes.length()) {
+                val note = importedNotes.optString(i)
+                if (note.isNotBlank() && note !in notes) notes.add(note)
+            }
+            saveStringListPref("notes_v3", notes)
             val favs = stringListPref("fav_apps")
             val importedFavs = root.optJSONArray("fav_apps") ?: JSONArray()
             for (i in 0 until importedFavs.length()) {

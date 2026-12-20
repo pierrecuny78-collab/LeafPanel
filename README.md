@@ -39,3 +39,14 @@ LeafPanel utilise le Storage Access Framework. L'utilisateur choisit expliciteme
 - Bibliothèque : catégories, favoris, import/export JSON fusionné sans écraser.
 - Sauvegarde complète JSON, thèmes, journal de crash, widget d'accueil mis à jour.
 - Anciens formats relus exactement (`widgets`, `widget_title_*`, `library`, `folder_uri`).
+
+## Version 0.7.0 (deuxième passe)
+- 21 types de blocs (+ calendrier, compte à rebours, presse-papiers, raccourcis
+  Android, Leaf en chiffres, sauvegarde, recherche globale, aide).
+- Démarrage plus rapide : panneau affiché tout de suite, applications chargées en
+  arrière-plan et mises en cache ; listes paginées, recherche sans accents.
+- Éditeur : dispositions prédéfinies (Essentiel, Complet, Applications, Minimal),
+  monter un bloc tout en haut. 25 dépôts Leaf listés et cherchables.
+- Notes multiples (ancienne note rapide conservée), bibliothèque triable avec
+  renommage d'affichage et notes par fichier, dernière sauvegarde affichée.
+- Export/import JSON v3 fusionné, anciens formats relus exactement.
