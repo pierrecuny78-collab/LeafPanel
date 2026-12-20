@@ -65,6 +65,12 @@ class LeafPanelWidgetProvider : AppWidgetProvider() {
         "storage" -> "Stockage"
         "notes" -> "Notes"
         "sound" -> "LeafSound"
+        "battery" -> "Batterie"
+        "device" -> "Appareil"
+        "fav_apps" -> "Applications favorites"
+        "recent_apps" -> "Applications récentes"
+        "github" -> "Projets GitHub"
+        "settings" -> "Réglages"
         else -> "Widget"
     }
 
